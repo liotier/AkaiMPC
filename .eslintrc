@@ -1,0 +1,33 @@
+{
+  // ESLint 8 (see .github/workflows/eslint.yml). The generator runs in the
+  // browser as ES modules (app.js, modules/), with a service worker; tools/
+  // holds the Node scripts its CI runs. Vendored libraries are not linted.
+  "root": true,
+  "extends": "eslint:recommended",
+  "parserOptions": { "ecmaVersion": 2022, "sourceType": "module" },
+  "env": { "browser": true, "es2022": true },
+  // Set by the vendored scripts that index.html loads before app.js.
+  "globals": { "WebMidi": "readonly", "JSZip": "readonly" },
+  "ignorePatterns": ["**/vendor/", "node_modules/"],
+  // Results go to GitHub code scanning, whose check fails on error-level
+  // alerts: likely bugs (eslint:recommended) stay errors, while tidiness is a
+  // warning, visible without blocking.
+  "rules": {
+    "no-unused-vars": ["warn", { "args": "none" }],
+    "no-empty": "warn",
+    // Modules are strict code, where a function declared in a block is scoped
+    // to that block: the ES5 hazard this rule guards against cannot occur.
+    "no-inner-declarations": "off"
+  },
+  "overrides": [
+    {
+      "files": ["AkaiMPCChordProgressionGenerator/service-worker.js"],
+      "parserOptions": { "sourceType": "script" },
+      "env": { "browser": false, "serviceworker": true }
+    },
+    {
+      "files": ["AkaiMPCChordProgressionGenerator/tools/**/*.mjs"],
+      "env": { "browser": false, "node": true }
+    }
+  ]
+}
