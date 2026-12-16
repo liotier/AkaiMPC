@@ -11,6 +11,7 @@
 
 import {
     keys,
+    modes,
     resolveTemplate,
     templateTonality,
     templateSpelling,
@@ -520,6 +521,59 @@ export function matchesChordRequirement(scaleDegree, chordType, keyOffset, chord
         NOTE_PITCH_CLASSES[req.note] === chordRoot &&
         MATCHER_QUALITY_TYPES[req.quality] === chordType
     );
+}
+
+/**
+ * Can every requested chord be played in this key and mode ? Its root must be
+ * a degree of the scale and all of its notes must be scale tones. Tested on
+ * pitch classes so enharmonics resolve correctly, and driven by the scale
+ * itself so it holds for all modes, not just major and minor.
+ *
+ * Lives here rather than in app.js so that Ouarpeggiator, which copies this
+ * module, matches chords exactly as the generator does.
+ *
+ * @param {string} key - A name from keys, e.g. 'C♯/D♭'
+ * @param {string} mode - A mode name, e.g. 'Dorian'
+ * @param {Array<{note: string, quality: string}>} chordRequirements - note is a
+ *   NOTE_PITCH_CLASSES key ('C#'), quality a MATCHER_QUALITY_TYPES key ('m7')
+ * @returns {boolean}
+ */
+export function isKeyModeCompatible(key, mode, chordRequirements) {
+    const keyOffset = getKeyOffset(key);
+    const scaleDegrees = getScaleDegrees(mode);
+    const harmonyPitchClasses = getHarmonyPitchClasses(mode);
+    const rootsInKey = new Set(scaleDegrees.map(degree => (degree + keyOffset) % 12));
+
+    return chordRequirements.every(req => {
+        const requestedRoot = NOTE_PITCH_CLASSES[req.note];
+        if (requestedRoot === undefined || !rootsInKey.has(requestedRoot)) return false;
+
+        const chordType = MATCHER_QUALITY_TYPES[req.quality];
+        if (!chordType) return false;
+
+        // getHarmonyPitchClasses is relative to the tonic, so is the root
+        const rootRelativeToTonic = ((requestedRoot - keyOffset) % 12 + 12) % 12;
+        return chordFitsScale(rootRelativeToTonic, chordType, harmonyPitchClasses);
+    });
+}
+
+/**
+ * Every key and mode in which all the requested chords can be played, in the
+ * order of keys, then of the mode catalogue.
+ * @param {Array<{note: string, quality: string}>} chordRequirements
+ * @returns {Array<{key: string, mode: string}>}
+ */
+export function compatibleKeysAndModes(chordRequirements) {
+    const compatible = [];
+    keys.forEach(key => {
+        Object.values(modes).flat().forEach(modeObj => {
+            const modeName = typeof modeObj === 'string' ? modeObj : modeObj.value;
+            if (isKeyModeCompatible(key, modeName, chordRequirements)) {
+                compatible.push({ key, mode: modeName });
+            }
+        });
+    });
+    return compatible;
 }
 
 // Generate scale exploration (all chords from a scale/mode)

@@ -4,9 +4,6 @@ import {
     modes,
     progressions,
     getKeyOffset,
-    getScaleDegrees,
-    getHarmonyPitchClasses,
-    chordFitsScale,
     getChordSuffix,
     classifyProgressionChord,
     chordRoleKey,
@@ -18,8 +15,8 @@ import {
 } from './modules/musicTheory.js';
 
 import {
-    NOTE_PITCH_CLASSES,
     generateVariants,
+    compatibleKeysAndModes,
     VARIANT_STYLES
 } from './modules/generation.js';
 
@@ -555,46 +552,12 @@ function analyzeCompatibleKeys() {
         return;
     }
 
-    const compatibleKeysAndModes = [];
-
-    // Check each key and mode combination
-    keys.forEach(key => {
-        Object.values(modes).flat().forEach(modeObj => {
-            const modeName = typeof modeObj === 'string' ? modeObj : modeObj.value;
-            if (isKeyModeCompatible(key, modeName)) {
-                compatibleKeysAndModes.push({ key, mode: modeName });
-            }
-        });
-    });
+    // The matching itself is in generation.js (Ouarpeggiator copies it)
+    const compatible = compatibleKeysAndModes(chordRequirements);
 
     // Update UI
-    displayCompatibilityResults(compatibleKeysAndModes);
-    filterKeyModeDropdowns(compatibleKeysAndModes);
-}
-
-/**
- * A key/mode is compatible when every requested chord can be played inside it:
- * its root must be a degree of the scale and all of its notes must be scale
- * tones. Tested on pitch classes so enharmonics resolve correctly, and driven
- * by the scale itself so it holds for all modes, not just major and minor.
- */
-function isKeyModeCompatible(key, mode) {
-    const keyOffset = getKeyOffset(key);
-    const scaleDegrees = getScaleDegrees(mode);
-    const harmonyPitchClasses = getHarmonyPitchClasses(mode);
-    const rootsInKey = new Set(scaleDegrees.map(degree => (degree + keyOffset) % 12));
-
-    return chordRequirements.every(req => {
-        const requestedRoot = NOTE_PITCH_CLASSES[req.note];
-        if (requestedRoot === undefined || !rootsInKey.has(requestedRoot)) return false;
-
-        const chordType = MATCHER_QUALITY_TYPES[req.quality];
-        if (!chordType) return false;
-
-        // getHarmonyPitchClasses is relative to the tonic, so is the root
-        const rootRelativeToTonic = ((requestedRoot - keyOffset) % 12 + 12) % 12;
-        return chordFitsScale(rootRelativeToTonic, chordType, harmonyPitchClasses);
-    });
+    displayCompatibilityResults(compatible);
+    filterKeyModeDropdowns(compatible);
 }
 
 function displayCompatibilityResults(compatibleList) {
