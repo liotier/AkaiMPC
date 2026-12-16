@@ -1,15 +1,18 @@
 # Improvement specifications - Chord Progression Generator
 
-Nineteen specifications, one per improvement, each written to be handed to an
+Twenty specifications, one per improvement, each written to be handed to an
 implementing session on its own. This index fixes the order, the dependencies,
 the shared verification protocol and the recommended model for each.
 
-Status is recorded in each spec's header. Specs 00 to 11 and 13 to 18 are
+Status is recorded in each spec's header. Specs 00 to 11 and 13 to 19 are
 implemented; spec 12 is dropped. Specs 14 to 16 come from the review of the
 branch before merge; spec 15 was implemented with option B of its §6. Spec 17
 fixed a regression of spec 10 in Scale Mode's descriptions. Spec 18 was
 written by the Cadenza fork ([liotier/cadenza-CPG](https://github.com/liotier/cadenza-CPG)), which
-stores each palette once, in C, and needs every key to transpose it.
+stores each palette once, in C, and needs every key to transpose it. Spec 19
+was specified with its implementation, after the Chord Matcher was tested in
+[liotier/Ouarpeggiator](https://github.com/liotier/Ouarpeggiator), which copies
+`generation.js`.
 
 ## 1. Provenance
 
@@ -89,6 +92,7 @@ instrument, and the later specs rely on it.
 | 16 | [Five exports nothing uses](16-dead-exports.md) | cleanup | S | - | Haiku 5.5 |
 | 17 | [Scale Mode numerals and descriptions, and a plain-language chord phrase](17-scale-mode-numerals-and-descriptions.md) | defect, regression, feature | L | 13, 14, 15 | Opus 5.5 |
 | 18 | [Row 4 the same in every key](18-row4-key-invariance.md) | defect | S | 00, 03 | Sonnet 5.5 |
+| 19 | [Every Chord Matcher chord on the grid](19-chord-matcher-placement.md) | defect | M | 05, 15, 18 | - |
 
 Sizes: S is under a day of a session's work with review, M one to two, L a
 multi-step job that should be reviewed at a checkpoint before it touches the
@@ -118,7 +122,9 @@ catalogue.
  │
  ├── 17 Scale Mode numerals and descriptions (after 13, 14, 15)
  │
- └── 18 row 4 key invariance  (after 03)
+ ├── 18 row 4 key invariance  (after 03)
+ │
+ └── 19 Chord Matcher placement (after 05, 15, 18)
 
 16 dead exports               (independent)
 12 finder convention          (dropped)

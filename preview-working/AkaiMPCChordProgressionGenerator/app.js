@@ -124,6 +124,7 @@ function escapeHtml(value) {
  */
 function sanitizeFileName(name) {
     const cleaned = String(name ?? '')
+        // eslint-disable-next-line no-control-regex -- control characters are stripped from file names on purpose
         .replaceAll(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
         .replace(/^\.+/, '')
         .trim();

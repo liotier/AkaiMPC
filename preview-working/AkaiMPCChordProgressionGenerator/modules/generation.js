@@ -511,16 +511,44 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     return selected;
 }
 
-// Helper to check if a chord matches Chord Matcher requirements
+// The degree of each pitch class above the tonic, in the parallel-major
+// convention of the templates: the five chromatic roots take the spelling
+// the catalogue uses for them (♭II, ♭III, ♯IV, ♭VI, ♭VII).
+// [step 1-7, alteration in semitones]
+const CHROMATIC_DEGREES = [[1, 0], [2, -1], [2, 0], [3, -1], [3, 0], [4, 0], [4, 1], [5, 0], [6, -1], [6, 0], [7, -1], [7, 0]]
+    .map(([step, alteration]) => ({ step, alteration }));
+
+/**
+ * A Chord Matcher chord as the grid would build it: its root in semitones
+ * above the tonic, its chord type, and its sound. null when the note or the
+ * quality is unknown.
+ * @param {{note: string, quality: string}} requirement
+ * @param {number} keyOffset
+ * @returns {{root: number, chordType: string, sound: string}|null}
+ */
+export function requiredChord(requirement, keyOffset) {
+    const pitchClass = NOTE_PITCH_CLASSES[requirement.note];
+    const chordType = MATCHER_QUALITY_TYPES[requirement.quality];
+    if (pitchClass === undefined || !chordType) return null;
+    const root = ((pitchClass - keyOffset) % 12 + 12) % 12;
+    return { root, chordType, sound: pcSignature(buildChord(root, chordType, keyOffset)) };
+}
+
+/**
+ * Does this chord sound like one of the Chord Matcher's chords ? Compared by
+ * sound, as the grid compares its pads (spec 05): C6 is the Am7 already on the
+ * grid, and a pad that sounds the requested chord is that chord whatever its
+ * name (spec 19).
+ * @param {number} scaleDegree - The chord's root, in semitones above the tonic
+ * @param {string} chordType
+ * @param {number} keyOffset
+ * @param {Array<{note: string, quality: string}>} chordRequirements
+ * @returns {boolean}
+ */
 export function matchesChordRequirement(scaleDegree, chordType, keyOffset, chordRequirements = []) {
     if (chordRequirements.length === 0) return false;
-
-    const chordRoot = ((scaleDegree + keyOffset) % 12 + 12) % 12;
-
-    return chordRequirements.some(req =>
-        NOTE_PITCH_CLASSES[req.note] === chordRoot &&
-        MATCHER_QUALITY_TYPES[req.quality] === chordType
-    );
+    const sound = pcSignature(buildChord(scaleDegree, chordType, keyOffset));
+    return chordRequirements.some(req => requiredChord(req, keyOffset)?.sound === sound);
 }
 
 /**
@@ -702,6 +730,36 @@ export function generateScaleExploration({ key, mode, chordRequirements = [] }) 
         else plan[index] = { degree: 0, type: index < 8 ? getScaleTriad(0, mode) : getScaleSeventh(0, mode) };
     }
 
+    // 4. A Chord Matcher chord the scale holds but the grid lacks takes a pad
+    //    (spec 19): a colour pad first, the last one first, then the seventh
+    //    of its own degree, then any other seventh, the last one first. The
+    //    triads on the degrees, pads 1-8, stay, and so does any pad already
+    //    sounding a chord the user asked for. A chord the scale does not hold
+    //    is not placed: Scale Mode only offers the scale's chords.
+    const isDegreeChord = index => {
+        const { degree, type } = plan[index];
+        return index < 8
+            ? degree === index && type === getScaleTriad(degree, mode)
+            : degree === index - 8 && type === getScaleSeventh(degree, mode);
+    };
+    const requestedSounds = new Set(chordRequirements
+        .map(requirement => requiredChord(requirement, keyOffset)?.sound)
+        .filter(Boolean));
+    const free = index => !requestedSounds.has(soundOf(plan[index].degree, plan[index].type));
+    const descending = [...Array(16).keys()].reverse();
+    for (const requirement of chordRequirements) {
+        const wanted = requiredChord(requirement, keyOffset);
+        if (!wanted) continue;
+        const degree = scaleDegrees.findIndex(semitones => ((semitones % 12) + 12) % 12 === wanted.root);
+        if (degree === -1 || !chordFitsScale(wanted.root, wanted.chordType, harmonyPitchClasses)) continue;
+        if (plan.some(p => soundOf(p.degree, p.type) === wanted.sound)) continue;
+        const index = descending.find(i => free(i) && !isDegreeChord(i)) ??
+            (degree < 8 && free(8 + degree) ? 8 + degree : undefined) ??
+            descending.find(i => i >= 8 && free(i));
+        if (index === undefined) continue;
+        plan[index] = { degree, type: wanted.chordType };
+    }
+
     plan.forEach(({ degree, type }) => addPad(degree, type));
 
     return {
@@ -791,8 +849,9 @@ export function generateVariant(variantType, { key, mode, progression, category 
 
     // Helper to add unique chord
     const addChord = (degree, type, romanBase, suffix, spice, isChordMatcher = false, rootOverride = null, category = null) => {
-        // Apply palette filter if defined (hard filter - backward compatibility)
-        if (filterActive && paletteFilter && !paletteFilter.includes(type)) {
+        // Apply palette filter if defined (hard filter - backward compatibility).
+        // A chord the user asked for in the Chord Matcher is not filtered.
+        if (filterActive && paletteFilter && !paletteFilter.includes(type) && !isChordMatcher) {
             return; // Skip chord types not in the filter
         }
 
@@ -845,36 +904,34 @@ export function generateVariant(variantType, { key, mode, progression, category 
         return 1;
     };
 
-    // Inject Chord Matcher requirements into palette
-    if (chordRequirements.length > 0) {
-        chordRequirements.forEach(req => {
-            const reqNoteOffset = NOTE_PITCH_CLASSES[req.note];
-
-            // Find which scale degree this chord corresponds to
-            const matchedDegree = scaleDegrees.findIndex(
-                degree => ((degree + keyOffset) % 12 + 12) % 12 === reqNoteOffset
-            );
-
-            if (matchedDegree === -1) {
-                // Chord not in scale - skip it (shouldn't happen if Chord Matcher filtering works)
-                console.warn(`Chord Matcher chord ${req.display} not found in ${key} ${mode}`);
-                return;
-            }
-
-            const chordType = MATCHER_QUALITY_TYPES[req.quality] || 'major';
-
-            // Add to palette with Chord Matcher flag. The roman numeral already
-            // carries the quality (viiø7, i(maj7)...), so no extra suffix.
-            addChord(
-                matchedDegree,
-                chordType,
-                getRomanNumeralForChord(matchedDegree, chordType),
-                '',
-                getSpiceLevelForDegree(matchedDegree),
-                true
-            );
-        });
-    }
+    // Inject Chord Matcher requirements into palette, before anything else
+    // claims a pad (spec 19). Any of the twelve roots is placed, a chromatic one
+    // under the numeral the catalogue would give it (E♭ in C is ♭III): the
+    // palette is not tied to the major scale, it already offers ♭VII, ♭VI and
+    // ♭III. A chord the progression already has is not added twice; its pad is
+    // flagged below.
+    chordRequirements.forEach(req => {
+        const wanted = requiredChord(req, keyOffset);
+        if (!wanted) return;
+        const degree = CHROMATIC_DEGREES[wanted.root];
+        // The roman numeral already carries the quality (viiø7, i(maj7)...),
+        // so no extra suffix
+        addChord(
+            degree.step - 1,
+            wanted.chordType,
+            scaleModeNumeral(degree, wanted.chordType),
+            '',
+            degree.alteration === 0 ? getSpiceLevelForDegree(degree.step - 1) : 3,
+            true,
+            wanted.root
+        );
+    });
+    // Whether a chord sounds like one the user asked for, from its root (in
+    // semitones above the tonic) and type: voicing and the Pedal style's bass
+    // do not change what was asked for.
+    const isRequested = (root, chordType) => chordRequirements.length > 0 &&
+        matchesChordRequirement(root, chordType, keyOffset, chordRequirements);
+    const rootOf = chord => chord.root ?? chord.scaleDegree ?? scaleDegrees[chord.degree % scaleDegrees.length];
 
     // Generate extensions for each unique degree
     uniqueDegrees.forEach(({ degree, original }) => {
@@ -1000,6 +1057,11 @@ export function generateVariant(variantType, { key, mode, progression, category 
     // Priority: 3=preferred, 2=allowed, 1=avoided
     // Spice: 0=foundation, 1=standard, 2=colorful, 3=spicy
     palette.sort((a, b) => {
+        // The Chord Matcher's chords first, in the order they were entered:
+        // the user asked for them, so they outrank the genre's preferences
+        if (a.isChordMatcherChord || b.isChordMatcherChord) {
+            return Number(b.isChordMatcherChord) - Number(a.isChordMatcherChord);
+        }
         // Higher priority first (3 > 2 > 1)
         if (b.priority !== a.priority) {
             return b.priority - a.priority;
@@ -1125,12 +1187,13 @@ export function generateVariant(variantType, { key, mode, progression, category 
             let romanNumeral = paletteChord.romanNumeral;
             let chordType = paletteChord.chordType;
             const isProgressionChord = padData.isProgressionChord;
-            const isChordMatcherChord = paletteChord.isChordMatcherChord || false;
+            // A pad the user asked for keeps its quality: no Jazz seventh
+            const asked = isRequested(rootOf(paletteChord), chordType);
 
             const padIndex = rowStart + colIndex;
 
             // Enhance chords based on variant type
-            if (variantType === 'Jazz' && padIndex >= 4 && JAZZ_SEVENTH[chordType]) {
+            if (variantType === 'Jazz' && padIndex >= 4 && JAZZ_SEVENTH[chordType] && !asked) {
                 // Add 7ths to chords in Jazz variant: triads become 7th chords.
                 // Only the four triads of JAZZ_SEVENTH are upgraded; every other
                 // pad is left exactly as the palette built it. A dom9 or a sus4
@@ -1156,7 +1219,9 @@ export function generateVariant(variantType, { key, mode, progression, category 
                 const oldSuffix = getRomanSuffix(chordType);
                 const stem = oldSuffix && head.endsWith(oldSuffix) ? head.slice(0, -oldSuffix.length) : head;
                 const upgradedRoman = stem + getRomanSuffix(upgraded) + tail;
-                if (!usedRomanNumerals.has(upgradedRoman)) {
+                // Nor may it recreate the sound of a chord the user asked for,
+                // which has its own pad: ii7 is the F6 asked for in C (spec 19)
+                if (!usedRomanNumerals.has(upgradedRoman) && !isRequested(scaleDegree, upgraded)) {
                     usedRomanNumerals.delete(romanNumeral);
                     usedRomanNumerals.add(upgradedRoman);
                     chordType = upgraded;
@@ -1176,7 +1241,8 @@ export function generateVariant(variantType, { key, mode, progression, category 
                 row: row + 1,
                 col: colIndex + 1,
                 isProgressionChord,
-                isChordMatcherChord
+                // Also a progression chord the user asked for (spec 19)
+                isChordMatcherChord: asked
             });
 
             pads.push(pad);
@@ -1184,8 +1250,21 @@ export function generateVariant(variantType, { key, mode, progression, category 
         });
     }
 
+    // Chord Matcher chords that rows 1-3 had no room for take row 4 first, as
+    // voiced with the palette (spec 19); row 4's own choice fills the rest,
+    // knowing they are on the grid
+    const unused = allChords.slice(chordQueueIndex);
+    const waiting = unused.filter(chord => chord.isChordMatcherChord).slice(0, 4).map(chord => spelled({
+        chordName: chord.chordName,
+        romanNumeral: chord.romanNumeral,
+        notes: chord.notes,
+        chordType: chord.chordType,
+        quality: getQualityLabel(chord.chordType)
+    }));
+
     // Dynamically generate row 4 based on analysis of rows 1-3
-    const row4Chords = selectDynamicRow4Chords(rows1to3, keyOffset, scaleDegrees, variantType, tonality, palettePriorities, paletteFilter, allChords.slice(chordQueueIndex), spelling, template?.row4 || null);
+    const computedRow4 = waiting.length === 4 ? [] : selectDynamicRow4Chords([...rows1to3, ...waiting], keyOffset, scaleDegrees, variantType, tonality, palettePriorities, paletteFilter, unused.filter(chord => !chord.isChordMatcherChord), spelling, template?.row4 || null);
+    const row4Chords = [...waiting, ...computedRow4];
 
     // Fallback if not enough candidates (shouldn't happen)
     while (row4Chords.length < 4) {
@@ -1199,8 +1278,10 @@ export function generateVariant(variantType, { key, mode, progression, category 
     }
 
     // Row 4 is chosen after the palette is voiced, and the other styles leave it
-    // in root position; the Pedal style holds its pedal under row 4 as well
-    const row4 = variantType === 'Pedal' ? applyPedalVoicing(row4Chords.slice(0, 4), pedalPitchClass) : row4Chords;
+    // in root position; the Pedal style holds its pedal under row 4 as well. The
+    // Chord Matcher's chords were voiced with the palette, pedal included.
+    const computed = row4Chords.slice(waiting.length, 4);
+    const row4 = [...waiting, ...(variantType === 'Pedal' ? applyPedalVoicing(computed, pedalPitchClass) : computed)];
 
     // Add Row 4 chords to pads
     for (let i = 0; i < 4; i++) {
@@ -1215,7 +1296,7 @@ export function generateVariant(variantType, { key, mode, progression, category 
             row: 4,
             col: i + 1,
             isProgressionChord: false,
-            isChordMatcherChord: false
+            isChordMatcherChord: i < waiting.length || isRequested(degreeSemitones(rootDegree(spelling, { romanNumeral: chord.romanNumeral })), chord.chordType)
         }));
     }
 
