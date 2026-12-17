@@ -866,9 +866,12 @@ export function generateVariant(variantType, { key, mode, progression, category 
         const scaleDegree = rootOverride === null ? scaleDegrees[degree % scaleDegrees.length] : rootOverride;
         const notes = buildChord(scaleDegree, type, keyOffset);
 
-        // Both keys must be new: the numeral, and what the chord sounds like
+        // Both keys must be new: the numeral, and what the chord sounds like.
+        // A Chord Matcher chord was checked against the progression as played
+        // and the other entries before it got here: it may share the written
+        // form of a progression chord the style plays otherwise (spec 19 D3).
         const signature = pcSignature(notes);
-        if (usedRomanNumerals.has(roman) || usedSignatures.has(signature)) return; // Skip duplicates
+        if (!isChordMatcher && (usedRomanNumerals.has(roman) || usedSignatures.has(signature))) return; // Skip duplicates
         usedRomanNumerals.add(roman);
         usedSignatures.add(signature);
 
@@ -904,15 +907,28 @@ export function generateVariant(variantType, { key, mode, progression, category 
         return 1;
     };
 
+    // The Chord Matcher does not change the progression (spec 19 D3): its pads
+    // are played as this style plays them without entered chords. The Jazz
+    // style's sevenths depend on every numeral the palette holds, which the
+    // entered chords change, so the progression is taken from the same variant
+    // generated without them rather than predicted.
+    const progressionAsPlayed = chordRequirements.length > 0
+        ? generateVariant(variantType, { key, mode, progression, category }).pads.filter(pad => pad.isProgressionChord)
+        : null;
+    const playedSounds = new Set((progressionAsPlayed || [])
+        .map(pad => pcSignature(buildChord(degreeSemitones(pad.degree), pad.chordType, keyOffset))));
+
     // Inject Chord Matcher requirements into palette, before anything else
     // claims a pad (spec 19). Any of the twelve roots is placed, a chromatic one
     // under the numeral the catalogue would give it (E♭ in C is ♭III): the
     // palette is not tied to the major scale, it already offers ♭VII, ♭VI and
-    // ♭III. A chord the progression already has is not added twice; its pad is
-    // flagged below.
+    // ♭III. A chord the progression plays is not added twice; its pad is flagged
+    // below. One it only writes, the Fm a Jazz progression plays as Fm7, is.
+    const enteredSounds = new Set();
     chordRequirements.forEach(req => {
         const wanted = requiredChord(req, keyOffset);
-        if (!wanted) return;
+        if (!wanted || playedSounds.has(wanted.sound) || enteredSounds.has(wanted.sound)) return;
+        enteredSounds.add(wanted.sound);
         const degree = CHROMATIC_DEGREES[wanted.root];
         // The roman numeral already carries the quality (viiø7, i(maj7)...),
         // so no extra suffix
@@ -1150,6 +1166,7 @@ export function generateVariant(variantType, { key, mode, progression, category 
     }
 
     // Second pass: collapse contiguous duplicates per row and refill
+    let progressionPadCount = 0;
     for (let row = 0; row < 3; row++) {
         const rowStart = row * 4;
         const rowEnd = rowStart + 4;
@@ -1160,8 +1177,12 @@ export function generateVariant(variantType, { key, mode, progression, category 
             const current = initialPads[i];
             const previous = rowPads.length > 0 ? rowPads[rowPads.length - 1] : null;
 
-            // Skip if same chord as previous in this row
-            if (previous && previous.sourceChord.romanNumeral === current.sourceChord.romanNumeral) {
+            // Skip if same chord as previous in this row: a progression that
+            // repeats a chord (I-I-IV-I). Palette numerals are unique, except an
+            // entered chord written like the progression chord before it, which
+            // the style plays otherwise and which stays (spec 19 D3).
+            if (previous?.isProgressionChord && current.isProgressionChord &&
+                previous.sourceChord.romanNumeral === current.sourceChord.romanNumeral) {
                 continue; // Skip duplicate
             }
 
@@ -1182,12 +1203,34 @@ export function generateVariant(variantType, { key, mode, progression, category 
         // Convert to final pad format
         rowPads.forEach((padData, colIndex) => {
             const paletteChord = padData.sourceChord;
+            const asPlayed = padData.isProgressionChord ? progressionAsPlayed?.[progressionPadCount] : undefined;
+            if (padData.isProgressionChord) progressionPadCount++;
+            if (asPlayed) {
+                // The progression pad exactly as without the Chord Matcher, its
+                // numeral claimed as the style claimed it there; flagged when it
+                // sounds an entered chord
+                if (asPlayed.romanNumeral !== paletteChord.romanNumeral) {
+                    usedRomanNumerals.delete(paletteChord.romanNumeral);
+                    usedRomanNumerals.add(asPlayed.romanNumeral);
+                }
+                const pad = {
+                    ...asPlayed,
+                    id: rowStart + colIndex + 1,
+                    row: row + 1,
+                    col: colIndex + 1,
+                    isChordMatcherChord: isRequested(degreeSemitones(asPlayed.degree), asPlayed.chordType)
+                };
+                pads.push(pad);
+                rows1to3.push(pad);
+                return;
+            }
             let notes = paletteChord.notes;
             let chordName = paletteChord.chordName;
             let romanNumeral = paletteChord.romanNumeral;
             let chordType = paletteChord.chordType;
             const isProgressionChord = padData.isProgressionChord;
-            // A pad the user asked for keeps its quality: no Jazz seventh
+            // A pad the user asked for keeps its quality: no Jazz seventh.
+            // Progression pads were settled above.
             const asked = isRequested(rootOf(paletteChord), chordType);
 
             const padIndex = rowStart + colIndex;
@@ -1219,8 +1262,9 @@ export function generateVariant(variantType, { key, mode, progression, category 
                 const oldSuffix = getRomanSuffix(chordType);
                 const stem = oldSuffix && head.endsWith(oldSuffix) ? head.slice(0, -oldSuffix.length) : head;
                 const upgradedRoman = stem + getRomanSuffix(upgraded) + tail;
-                // Nor may it recreate the sound of a chord the user asked for,
-                // which has its own pad: ii7 is the F6 asked for in C (spec 19)
+                // Nor may a palette pad recreate the sound of a chord the user
+                // asked for, which has its own pad: ii7 is the F6 asked for in C
+                // (spec 19)
                 if (!usedRomanNumerals.has(upgradedRoman) && !isRequested(scaleDegree, upgraded)) {
                     usedRomanNumerals.delete(romanNumeral);
                     usedRomanNumerals.add(upgradedRoman);
@@ -1241,7 +1285,6 @@ export function generateVariant(variantType, { key, mode, progression, category 
                 row: row + 1,
                 col: colIndex + 1,
                 isProgressionChord,
-                // Also a progression chord the user asked for (spec 19)
                 isChordMatcherChord: asked
             });
 

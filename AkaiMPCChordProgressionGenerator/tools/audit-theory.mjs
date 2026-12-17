@@ -721,14 +721,28 @@ for (const key of keys) {
 // and in the Jazz style turned it into its seventh under the same flag; Scale
 // Mode only flagged the chords it held by chance. Chords are compared by sound,
 // as pads are (spec 05): a pad's sound is its root and type, not its voicing,
-// which the Pedal style extends. Run in C: check U makes every key C transposed.
+// which the Pedal style extends. Nor may entering chords change the progression:
+// a Jazz progression's iv stayed Fm when Fm or Fm7 was entered, where Jazz plays
+// it Fm7. Run in C: check U makes every key C transposed.
 // Each template and style gets each of the 14 qualities once, on a root that
 // moves with the template so that all 168 chords are exercised over the
-// catalogue, then four chords at once, which row 4 alone has room for. Each
-// scale gets every chord it holds, one at a time, then eight of them at once.
+// catalogue, then four chords at once, which row 4 alone has room for, then up
+// to four of the progression's own chords as the style plays them, and up to
+// four as they are written (as Classic plays them), which Jazz may play
+// otherwise. Each scale gets every chord it holds, one at a time, then eight of
+// them at once.
 const MATCHER_NOTE_NAMES = Object.keys(MATCHER_NOTES);
 const MATCHER_QUALITIES = Object.keys(MATCHER_QUALITY_TYPES);
 const padSound = pad => pcSignature(buildChord(rootSemitones(pad.degree), pad.chordType, 0));
+const QUALITY_OF_TYPE = Object.fromEntries(Object.entries(MATCHER_QUALITY_TYPES).map(([quality, type]) => [type, quality]));
+// The distinct chords of these pads that the Chord Matcher can enter, at most
+// four, those the other pads do not sound first
+const enterable = (pads, others) => [...new Map([...pads]
+    .sort((a, b) => Number(others.some(o => padSound(o) === padSound(a))) - Number(others.some(o => padSound(o) === padSound(b))))
+    .filter(pad => QUALITY_OF_TYPE[pad.chordType])
+    .map(pad => [padSound(pad), { note: MATCHER_NOTE_NAMES[((rootSemitones(pad.degree) % 12) + 12) % 12], quality: QUALITY_OF_TYPE[pad.chordType] }])
+).values()].slice(0, 4);
+const progressionOf = pads => pads.filter(pad => pad.isProgressionChord).map(pad => `${pad.chordName} [${pad.romanNumeral}] ${pad.notes.join(',')}`).join(' | ');
 let matcherGridCount = 0;
 function checkMatcherGrid(pads, requirements, label) {
     matcherGridCount++;
@@ -752,13 +766,22 @@ function checkMatcherGrid(pads, requirements, label) {
 Object.entries(progressions).flatMap(([category, list]) => list.map(template => ({ category, value: template.value })))
     .forEach(({ category, value }, t) => {
         const four = [0, 1, 2, 3].map(j => ({ note: MATCHER_NOTE_NAMES[(7 * t + 5 * j) % 12], quality: MATCHER_QUALITIES[(t + 4 * j) % MATCHER_QUALITIES.length] }));
+        const asWritten = generateVariant('Classic', { key: 'C', mode: 'Major', progression: value, category }).pads.filter(pad => pad.isProgressionChord);
         for (const style of VARIANT_STYLES) {
             const label = `${category} "${value}" ${style} in C`;
-            MATCHER_QUALITIES.forEach((quality, q) => {
-                const requirements = [{ note: MATCHER_NOTE_NAMES[(5 * t + 7 * q) % 12], quality }];
-                checkMatcherGrid(generateVariant(style, { key: 'C', mode: 'Major', progression: value, category, chordRequirements: requirements }).pads, requirements, label);
-            });
-            checkMatcherGrid(generateVariant(style, { key: 'C', mode: 'Major', progression: value, category, chordRequirements: four }).pads, four, label);
+            const plain = generateVariant(style, { key: 'C', mode: 'Major', progression: value, category }).pads;
+            const asPlayed = plain.filter(pad => pad.isProgressionChord);
+            const played = enterable(asPlayed, asWritten);
+            const written = enterable(asWritten, asPlayed);
+            const check = requirements => {
+                const pads = generateVariant(style, { key: 'C', mode: 'Major', progression: value, category, chordRequirements: requirements }).pads;
+                checkMatcherGrid(pads, requirements, label);
+                if (progressionOf(pads) !== progressionOf(plain)) report('V entered chords change the progression', `${label} [${requirements.map(r => r.note + r.quality).join(' ')}]: ${progressionOf(pads)}, not ${progressionOf(plain)}`);
+            };
+            MATCHER_QUALITIES.forEach((quality, q) => check([{ note: MATCHER_NOTE_NAMES[(5 * t + 7 * q) % 12], quality }]));
+            check(four);
+            if (played.length) check(played);
+            if (written.length) check(written);
         }
     });
 const MATCHER_CHORDS = MATCHER_NOTE_NAMES.flatMap(note => MATCHER_QUALITIES.map(quality => ({ note, quality })));

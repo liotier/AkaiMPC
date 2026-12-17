@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | implemented |
+| Status | implemented; revised on 2026-12-17 (§7, last note) |
 | Type | defect |
 | Size | M |
 | Depends on | 05 (pads compared by sound), 15 (Scale Mode without repeated sounds), 18 (`degreeSemitones()`) |
@@ -59,9 +59,9 @@ flagged, those the grid happened to contain. Of 3 000 random sets of 1 to 8 chor
 |---|---|---|
 | D1 | **A chord is on the grid when a pad sounds its notes**, whatever the pad's name: C6 is found on Am7, F6 on Dm7. `matchesChordRequirement()` compares pitch-class sets. A pad's sound is its root and type, not its voicing, which the Pedal style extends. | Spec 05 made sound a pad's identity: two pads with the same notes are a duplicate. Placing C6 beside Am7 would bring duplicates back. For the matcher's purpose, the notes of a sample, the sound is what matters. |
 | D2 | **Progression Palette Mode places every chord entered, whatever its root.** A chromatic root takes the numeral the catalogue gives it, ♭II, ♭III, ♯IV, ♭VI or ♭VII, and spice 3. | The palette already borrows. The matcher may suggest a key whose major scale lacks a chord (C, through C minor, for E♭), and template mode always builds on the major scale. |
-| D3 | **Order**: the progression first, as before; then the entered chords, in the order entered; then the rest of the palette. A chord the progression plays is not repeated: its progression pad is flagged, and shows purple. | The user asked for these chords; the genre's priorities rank the rest. Entry order lets the user decide which chords win when room is short. |
+| D3 | **Order**: the progression first, played exactly as without entered chords; then the entered chords, in the order entered; then the rest of the palette. A chord the progression plays, as the style plays it, is not repeated: its progression pad is flagged, and shows purple. A chord the progression only writes, the Fm whose pad the Jazz style plays as Fm7, gets its own pad. | The progression is the template as the chosen style plays it; entering a chord must not change it. The user asked for these chords; the genre's priorities rank the rest. Entry order lets the user decide which chords win when room is short. |
 | D4 | **Room**: the pads of rows 1 to 3 that the progression leaves, then row 4, which takes up to four entered chords that rows 1 to 3 had no room for. Row 4's own choice fills what is left, knowing they are there, so it does not repeat them. Entries beyond the room are not placed. | Every template leaves at least 8 pads beside its progression (130 leave 12), so up to eight chords always fit. The matcher accepts 16: on the tightest template, the first eight placed are the first eight entered. |
-| D5 | **An entered chord keeps its quality and passes the filter.** The Jazz style does not upgrade it, nor upgrades another pad into its sound (ii into ii7, when F6 is entered). `paletteFilter` does not remove it. | The upgrade and the filter are the style's and the genre's choices; the entered chord is the user's. A refused upgrade can leave a progression pad a triad in Jazz: 6 grids in C, where iv stays Fm because Fm7, or G♯6 which sounds it, was entered. |
+| D5 | **An entered chord keeps its quality and passes the filter.** The Jazz style does not upgrade an entered chord's own pad, nor upgrades another palette pad into its sound (ii into ii7, when F6 is entered). It plays the progression as it would anyway (D3). `paletteFilter` does not remove an entered chord. | The upgrade and the filter are the style's and the genre's choices; the entered chord is the user's, and so is the progression. |
 | D6 | **Scale Mode places only the chords the scale holds**: root on a degree, every note in the scale. Each takes a colour pad first, the last one first; else the seventh of its own degree; else any seventh, the last one first. The triads on the degrees, pads 1 to 8, are never replaced, nor is a pad that already sounds an entered chord. | Scale Mode shows a scale's chords; a chord outside the scale would contradict it, and the matcher's suggestions already name the scales that hold the chords. The colour pads are the grid's least essential pads, the degree triads its spine. |
 | D7 | **Nothing changes without entered chords**: audit, snapshot and pack identical. | The defect is the matcher's alone. |
 
@@ -77,12 +77,19 @@ flagged, those the grid happened to contain. Of 3 000 random sets of 1 to 8 chor
 - `generateScaleExploration()`: a fourth step after the three of spec 15 places the chords the scale holds but the grid
   lacks (D6).
 - `generateVariant()`:
-  - every entered chord joins the palette before the palette's own chords (D2), numbered by `scaleModeNumeral()` and
-    built on its own root (`rootOverride`); the console warning is gone;
-  - `addChord()` exempts an entered chord from `paletteFilter` (D5);
+  - with entered chords, it first generates the same variant without them, and takes the progression's pads from it
+    (D3). The Jazz style's sevenths depend on every numeral the palette holds, which the entered chords change, so the
+    progression as played is generated rather than predicted. This costs a second generation, only when chords are
+    entered;
+  - every entered chord that the progression as played does not sound, and that no earlier entry sounds, joins the
+    palette before the palette's own chords (D2). It is numbered by `scaleModeNumeral()` and built on its own root
+    (`rootOverride`); `addChord()` neither filters it (D5) nor checks it against the progression's written chords. The
+    console warning is gone;
   - the palette sort puts entered chords first, in the order entered (D3);
-  - rows 1 to 3: a pad that sounds an entered chord is flagged, progression pads included, and is not upgraded by the
-    Jazz style, which also refuses an upgrade into an entered chord's sound (D5);
+  - rows 1 to 3: the progression's pads are those of the variant without entered chords, flagged when they sound one.
+    Repeated chords are collapsed between progression pads only, so an entered Fm after a written iv stays. Another pad
+    that sounds an entered chord is flagged and not upgraded by the Jazz style, which also refuses to upgrade a palette
+    pad into an entered chord's sound (D5);
   - row 4: the entered chords still waiting come first, as voiced with the palette; `selectDynamicRow4Chords()` counts
     them among the existing chords and fills the rest (D4). The Pedal style's pedal goes under the pads row 4 chose; the
     waiting chords already have it.
@@ -90,12 +97,15 @@ flagged, those the grid happened to contain. Of 3 000 random sets of 1 to 8 chor
 `tools/audit-theory.mjs`, check V, in C (check U makes every other key C transposed):
 
 - each template and style with each of the 14 qualities once, on a root that moves with the template so that the 168
-  chords are all exercised over the catalogue, then with four chords at once, for which row 4 alone has room;
+  chords are all exercised over the catalogue; then with four chords at once, for which row 4 alone has room; then
+  with up to four of the progression's own chords as the style plays them, and up to four as they are written (as
+  Classic plays them), those the style plays otherwise first;
 - each scale with every chord it holds, one at a time, then eight of them at once;
 - every grid must flag every chord entered, on a pad that sounds it; flag no pad that sounds none; and hold no two pads
-  that sound alike outside the progression. In Scale Mode, the degree triads must stay.
+  that sound alike outside the progression. In Progression Palette Mode, the progression's pads must be those of the
+  grid without entered chords: names, numerals and notes. In Scale Mode, the degree triads must stay.
 
-17 443 grids; the audit's run time goes from about 6 to about 10 seconds.
+19 651 grids; the audit's run time goes from about 6 to about 20 seconds, half of it the second generation of D3.
 
 ## 4. i18n
 
@@ -104,7 +114,9 @@ None. Spelling follows the key, as spec 13 has it: a G♯aug entered in C shows 
 ## 5. Acceptance
 
 1. Check V passes. Run against `00a81bc`'s `generation.js`, given `requiredChord()` for the audit's import, it reports
-   13 897 chords not on the grid, 209 pads flagged with a chord they do not sound, and 8 pads that sound like another.
+   21 576 chords not on the grid, 209 pads flagged with a chord they do not sound, 8 pads that sound like another, and 5
+   grids whose progression the entered chords change. Against `834dab9`, the first implementation, it reports the 7
+   grids of §7's last note.
 2. Snapshot and pack unchanged (D7): the snapshot check passes, and both zip files hash the same before and after.
 3. The full protocol (README §5) passes.
 
@@ -128,6 +140,7 @@ Measured with the method of §1, on the implementation:
 | Scale Mode, a chord the scale holds (849 pairs): flagged | 437 | 849 |
 | Scale Mode, sets of 1 to 8 chords a scale holds (3 000): whole on the grid | 507 | 3 000 |
 | Grids with entered chords in a random key, against C's transposed (1 500 of each mode) | | 0 differ |
+| Single chords, all styles, in C (185 472 grids): progression not as without entered chords | 9, all Jazz | 0 |
 
 - **The Jazz duplicates.** A first implementation left 241 grids with two pads alike: the Jazz style turned ii into ii7
   after IV6 had been placed for an entered F6, two pads with the notes D F A C. Upgrades into an entered chord's sound
@@ -143,3 +156,17 @@ Measured with the method of §1, on the implementation:
   G♯aug are not placed, C major holding no G♯.
 - **Protocol**: audit (checks A to V), translations, snapshot and pack pass; the pack's two zip files are byte-identical
   to `00a81bc`'s.
+- **Revision, 2026-12-17: the progression as played.** The first implementation, `834dab9`, kept "an entered chord keeps
+  its quality" for progression pads too, and let an entered chord's own pad block the Jazz upgrade of the progression
+  chord it duplicated. Entering a chord could therefore change how the Jazz style played the progression: in 9 of the
+  30 912 Jazz grids in C (184 templates × 168 chords), over 3 templates. In Pop/Rock "Hotel California",
+  `i—V—♭VII—IV—♭VI—♭III—iv—V`, which Jazz plays with Fm7 on pad 7:
+  - Fm entered kept pad 7 as Fm, flagged, because an upgraded pad 7 would have left the Fm entered nowhere: the palette,
+    built before the styles act, saw it in the progression (3 grids over the catalogue);
+  - Fm7 entered, or G♯6 which sounds it, took its own pad, and pad 7 stayed Fm so as not to repeat it (6 grids).
+
+  `00a81bc` changed the progression in 9 grids as well, by other routes, and in 5 of them the entered chord was not on
+  the grid at all. Now pad 7 is Fm7 in both cases, as without entered chords: Fm gets its own pad; Fm7 is flagged on
+  pad 7 and needs none, so the rest of the grid is the grid without entered chords. Measured: 0 of 185 472 grids, in
+  every style, have a progression other than without entered chords. Check V now asserts it; against `834dab9` it
+  reports 7 grids.
