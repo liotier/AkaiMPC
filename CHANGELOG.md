@@ -2,6 +2,18 @@
 
 What changed, and why it's worth updating for.
 
+## 2026-12-17
+
+### Chord Progression Generator
+
+**Entering a chord no longer changes the progression.** From the fifth pad
+on, the Jazz style plays the progression's triads as sevenths where it can:
+Hotel California's iv becomes Fm7. Since yesterday's Chord Matcher change,
+entering Fm or Fm7 kept that pad as Fm instead, in 9 of the 30 912 Jazz grids
+in C. The progression is now always played as it would be with the Chord
+Matcher empty: an Fm7 you enter is highlighted on the progression's Fm7, and an
+Fm you enter gets a pad of its own.
+
 ## 2026-12-16
 
 ### Chord Progression Generator
