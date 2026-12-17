@@ -54,7 +54,7 @@ Grab either from the download links under the generator.
 Found a sample with killer chords but don't know the key? The Chord Matcher lets you:
 - Input the chords you've identified from your sample - 14 qualities including half-diminished (m7♭5), diminished 7th, minor-major 7th, 6th and minor 6th
 - Get instant suggestions for compatible keys and modes for **both** Progression Palette and Scale modes
-- Generate complementary progressions that work with your source material
+- Generate complementary progressions that work with your source material, with every chord you entered on the grid and highlighted: in Progression Palette Mode right after the progression (a chord the progression already plays is highlighted on its own pad), in Scale Mode wherever the scale holds it. Chords are recognised by their notes, so an F6 you enter is the Dm7 already on a C major grid
 - Bridge the gap between sample-based and theory-based production
 
 ### Two Workflows for Every Creative Process

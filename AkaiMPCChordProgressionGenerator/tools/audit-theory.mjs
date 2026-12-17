@@ -21,8 +21,8 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { progressions, modes, keys, CHORD_INTERVALS, CHORD_DEGREES, CHORD_NAME_SUFFIX, CHORD_TYPE_DISPLAY, buildChordRaw, buildChord, getKeyOffset, getHarmonyPitchClasses, resolveTemplate, parseRomanStem, getRomanSuffix, pcSignature, parseProgression, templateTonality, templateSpelling, spellChord, chordRoleKey, chordPhraseKeys, TEMPLATE_SEPARATOR as CHORD_SEPARATOR } from '../modules/musicTheory.js';
-import { generateVariant, generateScaleExploration, VARIANT_STYLES, ROW4_CATEGORIES, determineChordFunction, analyzeExistingChords, scoreCandidate } from '../modules/generation.js';
+import { progressions, modes, keys, CHORD_INTERVALS, CHORD_DEGREES, CHORD_NAME_SUFFIX, CHORD_TYPE_DISPLAY, buildChordRaw, buildChord, getKeyOffset, getHarmonyPitchClasses, resolveTemplate, parseRomanStem, getRomanSuffix, pcSignature, parseProgression, templateTonality, templateSpelling, spellChord, chordRoleKey, chordPhraseKeys, TEMPLATE_SEPARATOR as CHORD_SEPARATOR, MATCHER_QUALITY_TYPES, degreeSemitones as rootSemitones, getScaleTriad } from '../modules/musicTheory.js';
+import { generateVariant, generateScaleExploration, VARIANT_STYLES, ROW4_CATEGORIES, determineChordFunction, analyzeExistingChords, scoreCandidate, NOTE_PITCH_CLASSES as MATCHER_NOTES, requiredChord, isKeyModeCompatible } from '../modules/generation.js';
 
 const NOTE_PITCH_CLASSES = { C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, 'E#': 5, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11, Fb: 4 };
 const DEGREE_SEMITONES = { I: 0, II: 2, III: 4, IV: 5, V: 7, VI: 9, VII: 11 };
@@ -714,7 +714,72 @@ for (const key of keys) {
     }
 }
 
-console.log(`Audited ${variantCount} variants / ${padCount} pads across ${keys.length} keys, and ${scalePadCount} Scale Mode pads.\n`);
+// V: every Chord Matcher chord reaches the grid, and no other pad is flagged as
+// one (docs/improvements/19-chord-matcher-placement.md). The palette once placed
+// an entered chord only if its root was on the major scale and the palette's sort
+// and filter let it through, never flagged one the progression already played,
+// and in the Jazz style turned it into its seventh under the same flag; Scale
+// Mode only flagged the chords it held by chance. Chords are compared by sound,
+// as pads are (spec 05): a pad's sound is its root and type, not its voicing,
+// which the Pedal style extends. Run in C: check U makes every key C transposed.
+// Each template and style gets each of the 14 qualities once, on a root that
+// moves with the template so that all 168 chords are exercised over the
+// catalogue, then four chords at once, which row 4 alone has room for. Each
+// scale gets every chord it holds, one at a time, then eight of them at once.
+const MATCHER_NOTE_NAMES = Object.keys(MATCHER_NOTES);
+const MATCHER_QUALITIES = Object.keys(MATCHER_QUALITY_TYPES);
+const padSound = pad => pcSignature(buildChord(rootSemitones(pad.degree), pad.chordType, 0));
+let matcherGridCount = 0;
+function checkMatcherGrid(pads, requirements, label) {
+    matcherGridCount++;
+    const name = requirement => requirement.note + requirement.quality;
+    const wanted = new Set(requirements.map(requirement => requiredChord(requirement, 0).sound));
+    const flagged = new Set(pads.filter(pad => pad.isChordMatcherChord).map(padSound));
+    for (const requirement of requirements) {
+        if (!flagged.has(requiredChord(requirement, 0).sound)) report('V Chord Matcher chord not on the grid', `${label} [${requirements.map(name).join(' ')}]: ${name(requirement)}`);
+    }
+    const progressionSounds = new Set(pads.filter(pad => pad.isProgressionChord).map(padSound));
+    const otherSounds = new Map();
+    pads.forEach((pad, i) => {
+        const sound = padSound(pad);
+        const where = `${label} [${requirements.map(name).join(' ')}] pad${i + 1} ${pad.chordName} [${pad.romanNumeral}]`;
+        if (pad.isChordMatcherChord && !wanted.has(sound)) report('V pad flagged as a Chord Matcher chord it does not sound', where);
+        if (pad.isProgressionChord) return;
+        if (progressionSounds.has(sound) || otherSounds.has(sound)) report('V pad sounds like another pad once Chord Matcher chords are placed', `${where} = ${otherSounds.get(sound) ?? 'a progression pad'}`);
+        else otherSounds.set(sound, `pad${i + 1}`);
+    });
+}
+Object.entries(progressions).flatMap(([category, list]) => list.map(template => ({ category, value: template.value })))
+    .forEach(({ category, value }, t) => {
+        const four = [0, 1, 2, 3].map(j => ({ note: MATCHER_NOTE_NAMES[(7 * t + 5 * j) % 12], quality: MATCHER_QUALITIES[(t + 4 * j) % MATCHER_QUALITIES.length] }));
+        for (const style of VARIANT_STYLES) {
+            const label = `${category} "${value}" ${style} in C`;
+            MATCHER_QUALITIES.forEach((quality, q) => {
+                const requirements = [{ note: MATCHER_NOTE_NAMES[(5 * t + 7 * q) % 12], quality }];
+                checkMatcherGrid(generateVariant(style, { key: 'C', mode: 'Major', progression: value, category, chordRequirements: requirements }).pads, requirements, label);
+            });
+            checkMatcherGrid(generateVariant(style, { key: 'C', mode: 'Major', progression: value, category, chordRequirements: four }).pads, four, label);
+        }
+    });
+const MATCHER_CHORDS = MATCHER_NOTE_NAMES.flatMap(note => MATCHER_QUALITIES.map(quality => ({ note, quality })));
+for (const mode of Object.values(modes).flat()) {
+    const held = MATCHER_CHORDS.filter(requirement => isKeyModeCompatible('C', mode, [requirement]));
+    const triads = generateScaleExploration({ key: 'C', mode }).pads.slice(0, 8)
+        .map((pad, i) => pad.chordType === getScaleTriad(i, mode) ? pad.notes.join() : null);
+    const step = Math.max(1, Math.floor(held.length / 8));
+    const sets = [...held.map(requirement => [requirement]), held.filter((_, i) => i % step === 0).slice(0, 8)];
+    for (const requirements of sets) {
+        const pads = generateScaleExploration({ key: 'C', mode, chordRequirements: requirements }).pads;
+        checkMatcherGrid(pads, requirements, `Scale Mode ${mode} in C`);
+        // Scale Mode only replaces colour pads and sevenths: the triads on the
+        // degrees, pads 1-8, stay
+        triads.forEach((notes, i) => {
+            if (notes && pads[i].notes.join() !== notes) report('V Chord Matcher chord replaced a degree triad in Scale Mode', `Scale Mode ${mode} in C pad${i + 1} ${pads[i].chordName}`);
+        });
+    }
+}
+
+console.log(`Audited ${variantCount} variants / ${padCount} pads across ${keys.length} keys, and ${scalePadCount} Scale Mode pads; ${matcherGridCount} grids with Chord Matcher chords.\n`);
 
 if (findings.size === 0) {
     console.log('No findings.');

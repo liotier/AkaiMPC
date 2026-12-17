@@ -2,6 +2,26 @@
 
 What changed, and why it's worth updating for.
 
+## 2026-12-16
+
+### Chord Progression Generator
+
+**The chords you enter in the Chord Matcher are on the grid.** The Chord
+Matcher finds the keys and modes that hold the chords of a sample; the grid you
+then generate should play those chords, and highlight them. It mostly did not.
+Entered one at a time, in C, over every progression and style, a chord reached
+the grid in a third of the cases: never when its root was off the major scale
+(E♭, A♭, B♭...), never highlighted when the progression already played it, and
+in the Jazz style sometimes highlighted after being turned into another chord;
+Scale Mode only highlighted the chords it happened to hold. Now every chord you
+enter is placed, in the order you entered it, beside the progression and before
+the genre's own suggestions; a chord the progression plays is highlighted where
+it stands, in purple. Up to eight always fit, more on most progressions. Scale
+Mode places every chord the scale holds, in place of its colour chords and
+sevenths, never of the triads on its degrees. Chords are recognised by their
+notes: an F6 you enter is the Dm7 already on the grid. Nothing changes when the
+Chord Matcher is empty, so the published packs are the same.
+
 ## 2026-11-24
 
 ### Chord Progression Generator
