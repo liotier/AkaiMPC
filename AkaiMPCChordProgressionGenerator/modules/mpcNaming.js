@@ -47,6 +47,7 @@ export function mpcSafe(s) {
 export function fileSafe(s) {
     return String(s)
         .split(EM_DASH).join('-')
+        // eslint-disable-next-line no-control-regex -- control characters are stripped from file names on purpose
         .replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
         .replace(/\s+/g, ' ')
         .trim();
