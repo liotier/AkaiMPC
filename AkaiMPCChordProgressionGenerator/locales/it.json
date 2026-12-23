@@ -2,7 +2,8 @@
   "app": {
     "title": "Generatore di Progressioni di Accordi",
     "subtitle": "Crea progressioni di accordi musicalmente intelligenti — visualizza come pianoforte, tablature per chitarra o notazione sul pentagramma",
-    "subtitleLine2": "Stampa spartiti di accordi per suonare con altri, esporta file MIDI per DAW o esporta file .progression per Akai MPC"
+    "subtitleLine2": "Stampa spartiti di accordi per suonare con altri, esporta file MIDI per DAW o esporta file .progression per Akai MPC",
+    "language": "Lingua"
   },
   "chordMatcher": {
     "title": "Corrispondenza Accordi",
@@ -28,6 +29,7 @@
     },
     "addChord": "Aggiungi Accordo",
     "clearAll": "Cancella Tutto",
+    "removeChord": "Rimuovi {{chord}}",
     "compatibleLabel": "Tonalità e Modi Compatibili:",
     "noChordsSelected": "Nessun accordo selezionato"
   },

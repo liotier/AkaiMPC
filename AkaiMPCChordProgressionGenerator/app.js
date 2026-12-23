@@ -11,12 +11,14 @@ import {
     MATCHER_QUALITY_TYPES,
     getInversionNotation,
     findProgressionCategory,
-    findModeCategory
+    findModeCategory,
+    detectCadence
 } from './modules/musicTheory.js';
 
 import {
     generateVariants,
     compatibleKeysAndModes,
+    tonicPad,
     VARIANT_STYLES
 } from './modules/generation.js';
 
@@ -31,9 +33,8 @@ import {
 
 import {
     saveToLocalStorage,
-    loadFromLocalStorage,
     updateURL,
-    loadFromURL,
+    loadPreferences,
     applyPreferences,
     selectProgressionOption
 } from './modules/storage.js';
@@ -83,6 +84,7 @@ let selectedCategory = findProgressionCategory(selectedProgression);
 let progressionName = '';
 let variants = [];
 let chordRequirements = [];
+let compatibleSelections = []; // { key, mode } pairs that hold every entered chord
 let currentContext = 'mpc'; // Current view context: 'mpc', 'keyboard', 'guitar', or 'staff'
 let isLeftHanded = false;
 let hasGeneratedOnce = false; // Track if user has generated at least once
@@ -193,79 +195,28 @@ function analyzeVoiceLeading(notes1, notes2) {
     };
 }
 
+// The sign shown before a cadence's name, by detectCadence() key
+const CADENCE_EMOJI = {
+    authentic: '🎯',
+    authenticMinor: '🎯',
+    plagal: '🙏',
+    deceptive: '😮',
+    half: '⏸️',
+    backdoor: '🚪',
+    picardy: '✨'
+};
+
 /**
- * Detects the cadence type from a progression
- * @param {string} progression - The progression string (e.g., "I—V—vi—IV")
- * @returns {Object} Cadence analysis with i18n key and emoji
+ * The cadence badge of a card. Progression Palette Mode only: a scale is not a
+ * progression and ends on nothing.
+ * @param {Object} variant - The card's variant, for its template's tonality
+ * @returns {string} HTML, empty when there is no cadence to name
  */
-function detectCadence(progression) {
-    if (!progression) return null;
-
-    // Split progression into chords
-    const chords = progression.split('—').map(c => c.trim());
-    if (chords.length < 2) return null;
-
-    // Get last two chords for cadence detection
-    const lastTwo = chords.slice(-2);
-    const penultimate = lastTwo[0].replaceAll(/\d/g, '').toUpperCase();
-    const final = lastTwo[1].replaceAll(/\d/g, '').toUpperCase();
-
-    // Normalize chord symbols
-    const normPenult = penultimate.replaceAll(/M7|7/g, '');
-    const normFinal = final.replaceAll(/M7|7/g, '');
-
-    let cadenceKey = null;
-    let cadenceEmoji = '';
-
-    // Authentic cadence: V → I
-    if ((normPenult === 'V' || normPenult === 'V7') && (normFinal === 'I' || normFinal === 'IM7')) {
-        cadenceKey = 'authentic';
-        cadenceEmoji = '🎯';
-    }
-    // Perfect Authentic Cadence: V7 → I
-    else if (normPenult.includes('V') && normFinal === 'I') {
-        cadenceKey = 'authentic';
-        cadenceEmoji = '🎯';
-    }
-    // Plagal cadence: IV → I
-    else if ((normPenult === 'IV' || normPenult === 'IVM7') && (normFinal === 'I' || normFinal === 'IM7')) {
-        cadenceKey = 'plagal';
-        cadenceEmoji = '🙏';
-    }
-    // Deceptive cadence: V → vi
-    else if ((normPenult === 'V' || normPenult === 'V7') && (normFinal === 'VI' || normFinal === 'vi')) {
-        cadenceKey = 'deceptive';
-        cadenceEmoji = '😮';
-    }
-    // Half cadence: ends on V
-    else if (normFinal === 'V' || normFinal === 'V7') {
-        cadenceKey = 'half';
-        cadenceEmoji = '⏸️';
-    }
-    // Minor authentic: V → i
-    else if ((normPenult === 'V' || normPenult === 'V7') && (normFinal === 'i' || normFinal === 'i7')) {
-        cadenceKey = 'authenticMinor';
-        cadenceEmoji = '🎯';
-    }
-    // Backdoor: ♭VII → I or iv → I
-    else if ((normPenult.includes('♭VII') || normPenult === 'IV' && normPenult.toLowerCase() === 'iv') && normFinal === 'I') {
-        cadenceKey = 'backdoor';
-        cadenceEmoji = '🚪';
-    }
-    // Picardy third: ends on I in minor context (detected by lowercase previous chord)
-    else if (penultimate.toLowerCase() === penultimate && normFinal === 'I') {
-        cadenceKey = 'picardy';
-        cadenceEmoji = '✨';
-    }
-
-    if (cadenceKey) {
-        return {
-            key: cadenceKey,
-            emoji: cadenceEmoji
-        };
-    }
-
-    return null;
+function cadenceBadge(variant) {
+    if (generationMode === 'scale') return '';
+    const cadence = detectCadence(selectedProgression, variant.tonality);
+    if (!cadence) return '';
+    return `<span class="cadence" data-tooltip="${escapeHtml(i18n.t(`cadences.${cadence}.tooltip`))}">${CADENCE_EMOJI[cadence]} ${escapeHtml(i18n.t(`cadences.${cadence}.name`))}</span>`;
 }
 
 // Trigger sparkle animation on Generate button
@@ -275,6 +226,24 @@ function triggerSparkle() {
         btn.classList.add('sparkle');
         setTimeout(() => btn.classList.remove('sparkle'), TIMING.SPARKLE_DURATION);
     }
+}
+
+// Keep the current choices for the next visit
+function savePreferences() {
+    saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
+}
+
+// The same, and in the address bar, whose link shows this grid to anyone
+function saveSelection() {
+    savePreferences();
+    updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, selectedCategory, generationMode);
+}
+
+// The grids follow the choices once there are grids
+function regenerateIfGenerated() {
+    if (!hasGeneratedOnce) return;
+    triggerSparkle();
+    generateProgressions();
 }
 
 // Context switching
@@ -324,8 +293,10 @@ function switchContext(context) {
         });
     }
 
+    labelDownloadButtons();
+
     // Save context preference
-    saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, context, generationMode, selectedCategory);
+    savePreferences();
 }
 
 // Generation mode switching (Progression Palette Mode vs Scale Mode)
@@ -378,14 +349,11 @@ function switchGenerationMode(mode, skipSave = false) {
     updateProgressionName();
 
     // Re-generate if user has generated at least once
-    if (hasGeneratedOnce) {
-        triggerSparkle();
-        generateProgressions();
-    }
+    regenerateIfGenerated();
 
     // Save generation mode preference (unless during initialization)
     if (!skipSave) {
-        saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
+        saveSelection();
     }
 }
 
@@ -448,7 +416,8 @@ async function initMIDI() {
 // Chord Matcher Functions
 function toggleChordMatcher() {
     const matcher = document.getElementById('chordMatcher');
-    matcher.classList.toggle('expanded');
+    const expanded = matcher.classList.toggle('expanded');
+    document.getElementById('chordMatcherToggle').setAttribute('aria-expanded', String(expanded));
 }
 
 function addChordRequirement() {
@@ -495,8 +464,7 @@ function addChordRequirement() {
 
     // Add chord
     chordRequirements.push(chord);
-    renderChordRequirements();
-    analyzeCompatibleKeys();
+    chordRequirementsChanged();
 
     // Reset selectors
     noteSelect.value = '';
@@ -508,21 +476,27 @@ function addChordRequirement() {
 
 function removeChordRequirement(index) {
     chordRequirements.splice(index, 1);
-    renderChordRequirements();
-    analyzeCompatibleKeys();
+    chordRequirementsChanged();
+    // The button that was pressed is gone: the focus goes to its neighbour
+    const buttons = document.querySelectorAll('.chord-tag button');
+    (buttons[Math.min(index, buttons.length - 1)] || document.getElementById('addChordBtn')).focus();
 }
 
 function clearChordRequirements() {
     chordRequirements = [];
-    renderChordRequirements();
-    analyzeCompatibleKeys();
+    chordRequirementsChanged();
 }
 
-// Expose functions to global scope for HTML onclick attributes
-globalThis.toggleChordMatcher = toggleChordMatcher;
-globalThis.addChordRequirement = addChordRequirement;
-globalThis.removeChordRequirement = removeChordRequirement;
-globalThis.clearChordRequirements = clearChordRequirements;
+// The entered chords changed: the list, the suggestions, the menus and the
+// grids follow
+function chordRequirementsChanged() {
+    renderChordRequirements();
+    // The matching itself is in generation.js (Ouarpeggiator copies it)
+    compatibleSelections = chordRequirements.length ? compatibleKeysAndModes(chordRequirements) : [];
+    if (keepSelectionCompatible()) saveSelection();
+    refreshMatcherResults();
+    regenerateIfGenerated();
+}
 
 // Expose state variables for debugging (read-only via getters)
 Object.defineProperty(globalThis, 'selectedKey', { get: () => selectedKey });
@@ -534,127 +508,125 @@ function renderChordRequirements() {
     const container = document.getElementById('selectedChords');
 
     if (chordRequirements.length === 0) {
-        container.innerHTML = `<span style="color: var(--muted); font-size: 14px;">${escapeHtml(i18n.t('chordMatcher.noChordsSelected'))}</span>`;
-    } else {
-        container.innerHTML = chordRequirements.map((chord, index) => `
-            <div class="chord-tag">
-                ${escapeHtml(chord.display)}
-                <button onclick="removeChordRequirement(${index})">×</button>
-            </div>
-        `).join('');
-    }
-}
-
-function analyzeCompatibleKeys() {
-    if (chordRequirements.length === 0) {
-        // Reset filters and hide suggestions
-        document.getElementById('keyModeSuggestions').style.display = 'none';
-        resetKeyModeFilters();
+        const none = document.createElement('span');
+        none.className = 'no-chords';
+        none.textContent = i18n.t('chordMatcher.noChordsSelected');
+        container.replaceChildren(none);
         return;
     }
 
-    // The matching itself is in generation.js (Ouarpeggiator copies it)
-    const compatible = compatibleKeysAndModes(chordRequirements);
-
-    // Update UI
-    displayCompatibilityResults(compatible);
-    filterKeyModeDropdowns(compatible);
+    container.replaceChildren(...chordRequirements.map((chord, index) => {
+        const tag = document.createElement('div');
+        tag.className = 'chord-tag';
+        tag.append(chord.display);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.setAttribute('aria-label', i18n.t('chordMatcher.removeChord', { chord: chord.display }));
+        remove.addEventListener('click', () => removeChordRequirement(index));
+        tag.append(remove);
+        return tag;
+    }));
 }
 
-function displayCompatibilityResults(compatibleList) {
-    const suggestionsDiv = document.getElementById('keyModeSuggestions');
-    const listDiv = document.getElementById('suggestionList');
-
-    if (compatibleList.length === 0) {
-        listDiv.innerHTML = `<div class="suggestion-item incompatible">${escapeHtml(i18n.t('messages.noCompatibleKeysFound'))}</div>`;
-    } else {
-        // Group by key
-        const byKey = {};
-        compatibleList.forEach(({ key, mode }) => {
-            if (!byKey[key]) byKey[key] = [];
-            byKey[key].push(mode);
-        });
-
-        let html = '';
-        Object.entries(byKey).forEach(([key, modes]) => {
-            if (modes.length > 0) {
-                html += `<div class="suggestion-item compatible"><strong>${escapeHtml(key)}:</strong> ${escapeHtml(modes.join(', '))}</div>`;
-            }
-        });
-        listDiv.innerHTML = html;
-    }
-
-    suggestionsDiv.style.display = 'block';
+/**
+ * Move the selected key and mode to a pair that holds every entered chord,
+ * when there is one and they are not: the key is kept if any mode suits it.
+ * Key and mode are only compatible together: C and Lydian may each be on the
+ * list, C Lydian not.
+ * @returns {boolean} True if the key or the mode changed
+ */
+function keepSelectionCompatible() {
+    if (compatibleSelections.length === 0) return false;
+    if (compatibleSelections.some(({ key, mode }) => key === selectedKey && mode === selectedMode)) return false;
+    const pair = compatibleSelections.find(({ key }) => key === selectedKey) || compatibleSelections[0];
+    selectKeyAndMode(pair.key, pair.mode);
+    return true;
 }
 
-function filterKeyModeDropdowns(compatibleList) {
-    const keySelect = document.getElementById('keySelect');
-    const modeSelect = document.getElementById('modeSelect');
-
-    if (compatibleList.length === 0) {
-        // Disable selects if no compatible options
-        keySelect.disabled = true;
-        modeSelect.disabled = true;
-        return;
-    }
-
-    keySelect.disabled = false;
-    modeSelect.disabled = false;
-
-    // Store original selected values
-    const originalKey = selectedKey;
-    const originalMode = selectedMode;
-
-    // Get unique keys and modes
-    const compatibleKeys = [...new Set(compatibleList.map(item => item.key))];
-    const compatibleModes = [...new Set(compatibleList.map(item => item.mode))];
-
-    // Update key select options
-    Array.from(keySelect.options).forEach(option => {
-        if (option.value) {
-            option.disabled = !compatibleKeys.includes(option.value);
-            option.style.color = option.disabled ? 'var(--muted)' : '';
-        }
-    });
-
-    // Update mode select options
-    Array.from(modeSelect.options).forEach(option => {
-        if (option.value) {
-            option.disabled = !compatibleModes.includes(option.value);
-            option.style.color = option.disabled ? 'var(--muted)' : '';
-        }
-    });
-
-    // If current selection is incompatible, select first compatible option
-    if (!compatibleKeys.includes(originalKey)) {
-        keySelect.value = compatibleKeys[0];
-        selectedKey = compatibleKeys[0];
-    }
-
-    if (!compatibleModes.includes(originalMode)) {
-        modeSelect.value = compatibleModes[0];
-        selectedMode = compatibleModes[0];
-    }
-
+function selectKeyAndMode(key, mode) {
+    selectedKey = key;
+    selectedMode = mode;
+    document.getElementById('keySelect').value = key;
+    document.getElementById('modeSelect').value = mode;
     updateProgressionName();
 }
 
-function resetKeyModeFilters() {
+// Suggestions and menus, after a change of the entered chords, the key, the
+// mode, the generation mode or the language
+function refreshMatcherResults() {
+    renderSuggestions();
+    filterKeyModeDropdowns();
+}
+
+// The keys and modes that hold every entered chord, one line per key, each mode
+// a button that selects that key and mode
+function renderSuggestions() {
+    document.getElementById('keyModeSuggestions').style.display = chordRequirements.length ? 'block' : 'none';
+    const listDiv = document.getElementById('suggestionList');
+
+    if (compatibleSelections.length === 0) {
+        const none = document.createElement('div');
+        none.className = 'suggestion-item incompatible';
+        none.textContent = i18n.t('messages.noCompatibleKeysFound');
+        listDiv.replaceChildren(none);
+        return;
+    }
+
+    const modesByKey = new Map();
+    compatibleSelections.forEach(({ key, mode }) => {
+        if (!modesByKey.has(key)) modesByKey.set(key, []);
+        modesByKey.get(key).push(mode);
+    });
+
+    listDiv.replaceChildren(...[...modesByKey].map(([key, modeList]) => {
+        const row = document.createElement('div');
+        row.className = 'suggestion-group';
+        const label = document.createElement('strong');
+        label.textContent = `${key}:`;
+        row.append(label);
+        modeList.forEach(mode => {
+            const name = getModeName(mode);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'suggestion-item compatible';
+            button.textContent = name;
+            button.setAttribute('aria-label', `${key} ${name}`);
+            const current = key === selectedKey && mode === selectedMode;
+            button.classList.toggle('current', current);
+            button.setAttribute('aria-pressed', String(current));
+            button.addEventListener('click', () => applySuggestion(key, mode));
+            row.append(button);
+        });
+        return row;
+    }));
+}
+
+function applySuggestion(key, mode) {
+    selectKeyAndMode(key, mode);
+    saveSelection();
+    refreshMatcherResults();
+    // The list was rebuilt: give the focus back to the button that was pressed
+    document.querySelector('.suggestion-item.current')?.focus();
+    regenerateIfGenerated();
+}
+
+/**
+ * Offer in the menus only what the entered chords allow: the keys in which some
+ * mode holds them all, and the modes that do in the selected key. When nothing
+ * holds them all, the menus offer everything: Progression Palette Mode places
+ * the entered chords in any key.
+ */
+function filterKeyModeDropdowns() {
     const keySelect = document.getElementById('keySelect');
     const modeSelect = document.getElementById('modeSelect');
-
-    keySelect.disabled = false;
-    modeSelect.disabled = false;
-
-    Array.from(keySelect.options).forEach(option => {
-        option.disabled = false;
-        option.style.color = '';
+    const offer = (select, isOffered) => Array.from(select.options).forEach(option => {
+        option.disabled = compatibleSelections.length > 0 && !isOffered(option.value);
+        option.style.color = option.disabled ? 'var(--muted)' : '';
     });
 
-    Array.from(modeSelect.options).forEach(option => {
-        option.disabled = false;
-        option.style.color = '';
-    });
+    offer(keySelect, value => compatibleSelections.some(({ key }) => key === value));
+    offer(modeSelect, value => compatibleSelections.some(({ key, mode }) => key === selectedKey && mode === value));
 }
 
 // Dynamic Row 4 Analysis Functions
@@ -782,6 +754,11 @@ function createTooltip() {
     return tooltip;
 }
 
+// A mode's name in the current language, or its own value if it has none
+function getModeName(mode) {
+    return i18n.has(`modes.${mode}.name`) ? i18n.t(`modes.${mode}.name`) : mode;
+}
+
 // Populate select elements.
 // Called again on every language change, so each list is emptied first and the
 // current selection restored - otherwise switching language stacks a second
@@ -810,11 +787,7 @@ function populateSelects() {
             const option = document.createElement('option');
             option.value = modeValue;
 
-            // Get translated name (fallback to mode value)
-            const translatedName = i18n.t(`modes.${modeValue}.name`);
-            option.textContent = (translatedName && translatedName !== `modes.${modeValue}.name`)
-                ? translatedName
-                : modeValue;
+            option.textContent = getModeName(modeValue);
 
             // Get translated description for tooltip
             const translatedDescription = i18n.t(`modes.${modeValue}.description`);
@@ -867,6 +840,8 @@ function populateSelects() {
     modeSelect.value = selectedMode;
     // By value and genre: the same value can head several genres' entries
     selectProgressionOption(progressionSelect, selectedProgression, selectedCategory);
+    // and the Chord Matcher's filter on the new options
+    filterKeyModeDropdowns();
 }
 
 // Update progression name
@@ -1003,6 +978,70 @@ function downloadSingleMIDI(variant) {
     }
 }
 
+// The listeners of the area that holds the cards. It outlives them: once, at
+// start-up, not at each rendering
+function initProgressionsArea() {
+    const container = document.getElementById('progressionsContainer');
+
+    // Ensure tooltip is hidden when pointer leaves the progression area (desktop)
+    if (hasHover) {
+        container.addEventListener('pointerleave', function() {
+            const tooltip = document.getElementById('chordTooltip');
+            if (tooltip) tooltip.classList.remove('visible');
+        });
+    }
+
+    // Click outside any chord pad to reset voice leading colors (both desktop and tablet)
+    container.addEventListener('click', function(e) {
+        // Check if click was on a chord pad or inside one
+        const clickedPad = e.target.closest('.chord-pad');
+        if (!clickedPad && voiceLeadingLocked) {
+            // Clicked outside all pads, reset voice leading
+            deactivateVoiceLeadingHover(voiceLeadingLocked);
+            voiceLeadingLocked = null;
+        }
+    });
+
+    // Pads by keyboard: one tab stop per grid, the arrows move inside it, Enter
+    // and Space play the pad as a click does
+    const ARROWS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 };
+    container.addEventListener('keydown', function(e) {
+        const pad = e.target.closest('.chord-pad');
+        if (!pad || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat) pad.click();
+        } else if (e.key in ARROWS) {
+            e.preventDefault();
+            const pads = Array.from(pad.closest('.chord-grid').querySelectorAll('.chord-pad'));
+            const from = pads.indexOf(pad);
+            const to = from + ARROWS[e.key];
+            const sameRow = Math.floor(from / 4) === Math.floor(to / 4);
+            if (!pads[to] || (Math.abs(ARROWS[e.key]) === 1 && !sameRow)) return;
+            pad.tabIndex = -1;
+            pads[to].tabIndex = 0;
+            pads[to].focus();
+        }
+    });
+
+    // The tooltip a pad shows under the pointer, for the pad reached by keyboard
+    container.addEventListener('focusin', function(e) {
+        if (!e.target.matches('.chord-pad:focus-visible')) return;
+        const text = getPadTooltipText(e.target);
+        if (text) showTooltip(e.target, text);
+    });
+    container.addEventListener('focusout', function(e) {
+        if (e.target.matches('.chord-pad')) document.getElementById('chordTooltip')?.classList.remove('visible');
+    });
+}
+
+// Name the cards' download buttons, which show only an icon, for the view
+function labelDownloadButtons() {
+    const label = i18n.t(currentContext === 'midi' ? 'tooltips.downloadVariantMidi' : 'tooltips.downloadVariantProgression');
+    document.querySelectorAll('.download-btn').forEach(btn => btn.setAttribute('aria-label', label));
+}
+
 // Helper: Activate voice leading hover effect for a pad
 function activateVoiceLeadingHover(pad) {
     const referenceNotesStr = pad.getAttribute('data-notes');
@@ -1069,6 +1108,8 @@ function deactivateVoiceLeadingHover(pad) {
 function renderProgressions() {
     const container = document.getElementById('progressionsContainer');
     container.innerHTML = '';
+    // The pad that held the colours went with the old cards
+    voiceLeadingLocked = null;
 
     variants.forEach((variant, index) => {
         const card = document.createElement('div');
@@ -1103,6 +1144,9 @@ function renderProgressions() {
             });
         }
 
+        // The pad the others are coloured against until one is hovered or locked
+        const referencePad = tonicPad(variant.pads);
+
         const gridHTML = rows.reverse().map((row, rowIndex) =>
             row.map((pad, padIndexInRow) => {
                 const roleText = getChordTooltip(pad.romanNumeral, pad.chordType, variant.tonality);
@@ -1111,12 +1155,8 @@ function renderProgressions() {
                 let voiceLeadingClass = '';
                 const voiceLeadingLegend = i18n.t('variants.voiceLeadingLegend');
 
-                // Find the tonic chord (first chord or roman numeral I/i)
-                const allPads = variant.pads.sort((a, b) => a.id - b.id);
-                const tonicPad = allPads.find(p => p.romanNumeral && p.romanNumeral.toUpperCase().startsWith('I') && !p.romanNumeral.includes('V')) || allPads[0];
-
-                if (tonicPad && pad.id !== tonicPad.id) {
-                    const vlAnalysis = analyzeVoiceLeading(tonicPad.notes, pad.notes);
+                if (pad !== referencePad) {
+                    const vlAnalysis = analyzeVoiceLeading(referencePad.notes, pad.notes);
 
                     if (vlAnalysis) {
                         // Color code based on distance from tonic
@@ -1141,6 +1181,7 @@ function renderProgressions() {
 
                 return `
                 <div class="chord-pad ${pad.isProgressionChord ? 'progression-chord' : ''} ${pad.isChordMatcherChord ? 'chord-matcher-chord' : ''} ${voiceLeadingClass}"
+                    role="button" tabindex="${pad.id === 1 ? 0 : -1}" aria-label="${escapeHtml(`${displayName} (${pad.romanNumeral}), PAD ${pad.id}`)}"
                     data-notes="${pad.notes.join(',')}" data-roman="${escapeHtml(pad.romanNumeral)}" data-quality="${escapeHtml(pad.quality)}" data-chord-type="${escapeHtml(pad.chordType || '')}" data-tonality="${escapeHtml(variant.tonality || '')}" data-role="${escapeHtml(roleText)}"
                     data-pad-id="${pad.id}" data-degree="${pad.degree ? degreePhraseKey(pad.degree) : ''}" data-original-vl-class="${voiceLeadingClass}"
                     data-voice-leading="${escapeHtml(voiceLeadingLegend)}" ${edgeAttrs}>
@@ -1197,10 +1238,6 @@ function renderProgressions() {
             uniquenessTooltip = i18n.t(`variants.${variantKey}.tooltip`);
         }
 
-        // Detect cadence type
-        const cadence = detectCadence(selectedProgression);
-        const cadenceDisplay = cadence ? `<span class="cadence" data-tooltip="${escapeHtml(i18n.t(`cadences.${cadence.key}.tooltip`))}">${cadence.emoji} ${escapeHtml(i18n.t(`cadences.${cadence.key}.name`))}</span>` : '';
-
         card.innerHTML = `
             <div class="progression-header">
                 <div class="progression-info">
@@ -1214,18 +1251,18 @@ function renderProgressions() {
                     <div class="progression-meta">
                         <span class="key">${escapeHtml(selectedKey)}</span>
                         <span class="pattern">${escapeHtml(generationMode === 'scale' ? selectedMode : selectedProgression)}</span>
-                        ${cadenceDisplay}
+                        ${cadenceBadge(variant)}
                         ${progressionAnalysis ? `<span class="analysis">${escapeHtml(progressionAnalysis)}</span>` : ''}
                         <span class="voice-leading-hint">${escapeHtml(progressionClarification)}${escapeHtml(i18n.t('variants.chordDistanceHint'))}</span>
                     </div>
                 </div>
                 <button class="download-btn" data-variant-index="${index}">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
                     </svg>
                 </button>
             </div>
-            <div class="chord-grid">${gridHTML}</div>
+            <div class="chord-grid" role="group" aria-label="${escapeHtml(generationMode === 'scale' ? progressionName : `${progressionName}_${variant.name}`)}">${gridHTML}</div>
             <div class="voice-leading-hint-bottom">${escapeHtml(progressionClarification)}${escapeHtml(i18n.t('variants.chordDistanceHint'))}</div>
         `;
 
@@ -1442,25 +1479,6 @@ function renderProgressions() {
         });
     });
 
-    // Ensure tooltip is hidden when pointer leaves the progression area (desktop)
-    if (hasHover) {
-        container.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-    }
-
-    // Click outside any chord pad to reset voice leading colors (both desktop and tablet)
-    container.addEventListener('click', function(e) {
-        // Check if click was on a chord pad or inside one
-        const clickedPad = e.target.closest('.chord-pad');
-        if (!clickedPad && voiceLeadingLocked) {
-            // Clicked outside all pads, reset voice leading
-            deactivateVoiceLeadingHover(voiceLeadingLocked);
-            voiceLeadingLocked = null;
-        }
-    });
-
     // Add click handlers for individual download buttons
     container.querySelectorAll('.download-btn').forEach(btn => {
         btn.addEventListener('click', function() {
@@ -1487,6 +1505,7 @@ function renderProgressions() {
         });
     }
 
+    labelDownloadButtons();
     container.classList.remove('hidden');
     document.getElementById('downloadAllBtn').style.display = 'block';
 }
@@ -1581,6 +1600,11 @@ function updatePageTranslations() {
         }
     });
 
+    // Names of the controls that have no visible label
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(element => {
+        element.setAttribute('aria-label', i18n.t(element.getAttribute('data-i18n-aria-label')));
+    });
+
     // Repopulate dropdowns with translated text
     populateSelects();
 }
@@ -1613,6 +1637,10 @@ document.addEventListener('DOMContentLoaded', async function() {
             switchContext(currentContext);
             switchGenerationMode(generationMode, true);
 
+            // Nor the Chord Matcher's list and suggestions
+            renderChordRequirements();
+            refreshMatcherResults();
+
             // Re-render progressions if they've been generated
             if (hasGeneratedOnce && variants.length > 0) {
                 renderProgressions();
@@ -1626,14 +1654,13 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     initAudioContext();
     initMIDI();
+    initProgressionsArea();
 
     // Update translations and populate selects
     updatePageTranslations();
 
     // Load preferences: URL params take priority over localStorage
-    const urlPrefs = loadFromURL();
-    const storedPrefs = loadFromLocalStorage();
-    const prefsToApply = urlPrefs || storedPrefs;
+    const prefsToApply = loadPreferences();
 
     let savedGenerationMode = 'template'; // Default to template mode
     if (prefsToApply) {
@@ -1663,6 +1690,9 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     updateProgressionName();
     renderChordRequirements(); // Initialize chord requirements display
+    document.getElementById('chordMatcherToggle').addEventListener('click', toggleChordMatcher);
+    document.getElementById('addChordBtn').addEventListener('click', addChordRequirement);
+    document.getElementById('clearChordsBtn').addEventListener('click', clearChordRequirements);
 
     // Initialize generation mode (restore saved mode or default to template)
     switchGenerationMode(savedGenerationMode, true); // skipSave=true during initialization
@@ -1683,36 +1713,27 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     document.getElementById('keySelect').addEventListener('change', function() {
         selectedKey = this.value;
+        keepSelectionCompatible();
         updateProgressionName();
-        saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
-        updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, selectedCategory);
-        if (hasGeneratedOnce) {
-            triggerSparkle();
-            generateProgressions();
-        }
+        saveSelection();
+        refreshMatcherResults();
+        regenerateIfGenerated();
     });
 
     document.getElementById('modeSelect').addEventListener('change', function() {
         selectedMode = this.value;
         updateProgressionName();
-        saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
-        updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, selectedCategory);
-        if (hasGeneratedOnce) {
-            triggerSparkle();
-            generateProgressions();
-        }
+        saveSelection();
+        refreshMatcherResults();
+        regenerateIfGenerated();
     });
 
     document.getElementById('progressionSelect').addEventListener('change', function() {
         selectedProgression = this.value;
         selectedCategory = findProgressionCategory(this.value, this.selectedOptions[0]?.dataset.category || null);
         updateProgressionName();
-        saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
-        updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, selectedCategory);
-        if (hasGeneratedOnce) {
-            triggerSparkle();
-            generateProgressions();
-        }
+        saveSelection();
+        regenerateIfGenerated();
     });
 
     document.getElementById('progressionName').addEventListener('input', function() {
@@ -1903,8 +1924,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     // Left-handed toggle for guitar
     document.getElementById('leftHandedCheckbox').addEventListener('change', function() {
         isLeftHanded = this.checked;
-        saveToLocalStorage(selectedKey, selectedMode, selectedProgression, isLeftHanded, currentContext, generationMode, selectedCategory);
-        updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, selectedCategory);
+        saveSelection();
         // Regenerate progressions to reflect the change
         const progressionsContainer = document.getElementById('progressionsContainer');
         if (!progressionsContainer.classList.contains('hidden')) {

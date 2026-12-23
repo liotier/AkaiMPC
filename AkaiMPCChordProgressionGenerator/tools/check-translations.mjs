@@ -185,7 +185,7 @@ function collectSources(dir) {
 // Keys assembled from template literals are validated by check 3 instead,
 // since their shape comes from musicTheory.js.
 const LITERAL_CALL = /\bi18n\.(?:t|has)\(\s*(['"])([^'"`$]+)\1/g;
-const DATA_I18N = /data-i18n\s*=\s*"([^"]+)"/g;
+const DATA_I18N = /data-i18n(?:-aria-label)?\s*=\s*"([^"]+)"/g;
 // A key can also reach i18n.t() through a variable, so treat any quoted string
 // that exactly matches a known key as a reference
 const ANY_LITERAL = /(['"`])([A-Za-z][\w/#♭♯-]*(?:\.[\w/#♭♯ -]+)+)\1/g;
