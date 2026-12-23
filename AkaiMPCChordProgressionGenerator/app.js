@@ -165,10 +165,10 @@ function analyzeVoiceLeading(notes1, notes2) {
 
     // Convert to pitch classes (0-11) for common tone analysis
     const pc1 = notes1.map(n => n % 12);
-    const pc2 = notes2.map(n => n % 12);
+    const pc2 = new Set(notes2.map(n => n % 12));
 
     // Find common tones (pitch classes that appear in both chords)
-    const commonTones = pc1.filter(pc => pc2.includes(pc));
+    const commonTones = pc1.filter(pc => pc2.has(pc));
 
     // Analyze voice movement
     const movements = [];
@@ -216,7 +216,9 @@ function cadenceBadge(variant) {
     if (generationMode === 'scale') return '';
     const cadence = detectCadence(selectedProgression, variant.tonality);
     if (!cadence) return '';
-    return `<span class="cadence" data-tooltip="${escapeHtml(i18n.t(`cadences.${cadence}.tooltip`))}">${CADENCE_EMOJI[cadence]} ${escapeHtml(i18n.t(`cadences.${cadence}.name`))}</span>`;
+    const name = escapeHtml(i18n.t(`cadences.${cadence}.name`));
+    const tooltip = escapeHtml(i18n.t(`cadences.${cadence}.tooltip`));
+    return `<span class="cadence" data-tooltip="${tooltip}">${CADENCE_EMOJI[cadence]} ${name}</span>`;
 }
 
 // Trigger sparkle animation on Generate button
@@ -246,28 +248,24 @@ function regenerateIfGenerated() {
     generateProgressions();
 }
 
+const DOWNLOAD_ALL_LABELS = { mpc: 'buttons.downloadAllProgression', midi: 'buttons.downloadAllMidi' };
+
 // Context switching
 function switchContext(context) {
     currentContext = context;
-    document.body.setAttribute('data-context', context);
+    document.body.dataset.context = context;
 
     // Update active tab
     document.querySelectorAll('.context-tab').forEach(tab => {
-        tab.classList.remove('active');
-        if (tab.getAttribute('data-context') === context) {
-            tab.classList.add('active');
-        }
+        tab.classList.toggle('active', tab.dataset.context === context);
     });
 
     // Update button label. Uses i18n keys - the previous hardcoded English
     // here silently overwrote the translated label on every context switch.
     const downloadBtn = document.getElementById('downloadAllBtn');
     if (downloadBtn) {
-        const labelKey = context === 'mpc' ? 'buttons.downloadAllProgression'
-                       : context === 'midi' ? 'buttons.downloadAllMidi'
-                       : 'buttons.printAll';
-        downloadBtn.textContent = i18n.t(labelKey);
-        downloadBtn.removeAttribute('data-i18n');
+        downloadBtn.textContent = i18n.t(DOWNLOAD_ALL_LABELS[context] || 'buttons.printAll');
+        delete downloadBtn.dataset.i18n;
     }
 
     // Show/hide left-handed toggle for guitar context
@@ -289,7 +287,7 @@ function switchContext(context) {
     if (bulkExport) {
         bulkExport.classList.toggle('hidden', context !== 'mpc' && context !== 'midi');
         bulkExport.querySelectorAll('[data-context]').forEach(link => {
-            link.classList.toggle('hidden', link.getAttribute('data-context') !== context);
+            link.classList.toggle('hidden', link.dataset.context !== context);
         });
     }
 
@@ -454,7 +452,7 @@ function addChordRequirement() {
     };
 
     // Check if chord already exists
-    if (chordRequirements.find(c => c.display === chord.display)) {
+    if (chordRequirements.some(c => c.display === chord.display)) {
         showNotification(i18n.t('messages.chordAlreadyAdded'), 'warning');
         // Reset selectors even if duplicate
         noteSelect.value = '';
@@ -646,7 +644,7 @@ function analyzeProgression(pads, tonality, tonicPitchClass) {
     if (progressionPads.length === 0) return '';
 
     const classes = new Set(progressionPads.map(p => classifyProgressionChord(p, tonality, tonicPitchClass)));
-    const has7ths = progressionPads.some(p => p.quality && p.quality.includes('7'));
+    const has7ths = progressionPads.some(p => p.quality?.includes('7'));
 
     const characteristics = [];
     if (classes.has('borrowed')) characteristics.push(i18n.t('analysis.modalInterchange'));
@@ -739,6 +737,50 @@ function showTooltip(element, text) {
     tooltip.style.transform = 'translate(-50%, -100%)';
 
     setTimeout(() => tooltip.classList.add('visible'), TIMING.TOOLTIP_DELAY);
+}
+
+function hideTooltip() {
+    document.getElementById('chordTooltip')?.classList.remove('visible');
+}
+
+// Desktop: a tooltip while the pointer is on an element. `textOf` gives the text
+// at that moment, or nothing for no tooltip.
+function showTooltipOnHover(element, textOf) {
+    element.addEventListener('pointerenter', () => {
+        const text = textOf();
+        if (text) showTooltip(element, text);
+    });
+    element.addEventListener('pointerleave', hideTooltip);
+}
+
+// Touch: show the tooltip of `element`, and hide it after a while unless another
+// took its place
+function showTooltipFor(element, text, duration) {
+    showTooltip(element, text);
+    activeTooltip = element;
+    setTimeout(() => {
+        if (activeTooltip !== element) return;
+        hideTooltip();
+        activeTooltip = null;
+    }, duration);
+}
+
+// Touch: a tap shows an element's tooltip, a second tap hides it
+function toggleTooltipOnTap(element, textOf) {
+    element.addEventListener('click', event => {
+        // A label's click must reach its radio button
+        if (element.tagName !== 'LABEL') event.stopPropagation();
+
+        const text = textOf();
+        if (!text) return;
+        const isShown = document.getElementById('chordTooltip')?.classList.contains('visible') && activeTooltip === element;
+        if (isShown) {
+            hideTooltip();
+            activeTooltip = null;
+        } else {
+            showTooltipFor(element, text, 5000);
+        }
+    });
 }
 
 function createTooltip() {
@@ -850,7 +892,7 @@ function updateProgressionName() {
 
     if (generationMode === 'template') {
         // Progression Palette Mode: Key + Progression
-        const prog = selectedProgression.replaceAll(/—/g, '-');
+        const prog = selectedProgression.replaceAll('—', '-');
         progressionName = `${key}_${prog}`;
     } else {
         // Scale Mode: Key + Mode
@@ -948,7 +990,7 @@ function downloadSingleProgression(variant) {
     a.download = fileName;
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    a.remove();
     URL.revokeObjectURL(url);
 }
 
@@ -985,10 +1027,7 @@ function initProgressionsArea() {
 
     // Ensure tooltip is hidden when pointer leaves the progression area (desktop)
     if (hasHover) {
-        container.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
+        container.addEventListener('pointerleave', hideTooltip);
     }
 
     // Click outside any chord pad to reset voice leading colors (both desktop and tablet)
@@ -1032,7 +1071,7 @@ function initProgressionsArea() {
         if (text) showTooltip(e.target, text);
     });
     container.addEventListener('focusout', function(e) {
-        if (e.target.matches('.chord-pad')) document.getElementById('chordTooltip')?.classList.remove('visible');
+        if (e.target.matches('.chord-pad')) hideTooltip();
     });
 }
 
@@ -1044,7 +1083,7 @@ function labelDownloadButtons() {
 
 // Helper: Activate voice leading hover effect for a pad
 function activateVoiceLeadingHover(pad) {
-    const referenceNotesStr = pad.getAttribute('data-notes');
+    const referenceNotesStr = pad.dataset.notes;
     if (!referenceNotesStr) return;
 
     const referenceNotes = referenceNotesStr.split(',').map(Number);
@@ -1061,7 +1100,7 @@ function activateVoiceLeadingHover(pad) {
     allPads.forEach(otherPad => {
         if (otherPad === pad) return; // Skip self
 
-        const otherNotesStr = otherPad.getAttribute('data-notes');
+        const otherNotesStr = otherPad.dataset.notes;
         if (!otherNotesStr) return;
 
         const otherNotes = otherNotesStr.split(',').map(Number);
@@ -1070,7 +1109,7 @@ function activateVoiceLeadingHover(pad) {
         // Remove existing voice leading classes
         otherPad.classList.remove('vl-smooth', 'vl-moderate', 'vl-leap');
 
-        if (vlAnalysis && vlAnalysis.smoothness !== undefined) {
+        if (vlAnalysis?.smoothness !== undefined) {
             let newClass;
             if (vlAnalysis.smoothness >= 4) {
                 newClass = 'vl-smooth';
@@ -1080,7 +1119,7 @@ function activateVoiceLeadingHover(pad) {
                 newClass = 'vl-leap';
             }
             otherPad.classList.add(newClass);
-            otherPad.setAttribute('data-hover-voice-leading', hoverLegend);
+            otherPad.dataset.hoverVoiceLeading = hoverLegend;
         }
     });
 }
@@ -1096,13 +1135,25 @@ function deactivateVoiceLeadingHover(pad) {
     allPads.forEach(otherPad => {
         // Restore original classes
         otherPad.classList.remove('vl-smooth', 'vl-moderate', 'vl-leap');
-        const originalClass = otherPad.getAttribute('data-original-vl-class');
+        const originalClass = otherPad.dataset.originalVlClass;
         if (originalClass) {
             otherPad.classList.add(originalClass);
         }
         // Remove hover tooltip
-        otherPad.removeAttribute('data-hover-voice-leading');
+        delete otherPad.dataset.hoverVoiceLeading;
     });
+}
+
+const padNotes = pad => pad.dataset.notes.split(',').map(Number);
+
+const reportSoundFailure = error => console.warn('Could not play the notes:', error);
+
+// In staff context, play notes sequentially as eighth notes at 90 BPM, the pad
+// lit until all have played
+function playPadInSequence(pad, notes) {
+    playNotesSequentially(notes).catch(reportSoundFailure);
+    pad.classList.add('playing');
+    setTimeout(() => pad.classList.remove('playing'), getSequentialDuration(notes.length));
 }
 
 function renderProgressions() {
@@ -1147,8 +1198,8 @@ function renderProgressions() {
         // The pad the others are coloured against until one is hovered or locked
         const referencePad = tonicPad(variant.pads);
 
-        const gridHTML = rows.reverse().map((row, rowIndex) =>
-            row.map((pad, padIndexInRow) => {
+        const gridHTML = rows.toReversed().map(row =>
+            row.map(pad => {
                 const roleText = getChordTooltip(pad.romanNumeral, pad.chordType, variant.tonality);
 
                 // Calculate voice leading distance from tonic (default state)
@@ -1269,81 +1320,11 @@ function renderProgressions() {
         container.appendChild(card);
     });
 
-    // Tablet: Setup tap-to-show tooltip for progression titles
-    if (hasTouch && !hasHover) {
-        container.querySelectorAll('.progression-title').forEach(title => {
-            const tooltipText = title.dataset.tooltip;
-            if (tooltipText) {
-                title.addEventListener('click', function(e) {
-                    const currentElement = e.currentTarget;
-                    e.stopPropagation();
-
-                    const tooltip = document.getElementById('chordTooltip');
-                    if (tooltip && tooltip.classList.contains('visible') && activeTooltip === currentElement) {
-                        // Already showing this tooltip, hide it
-                        tooltip.classList.remove('visible');
-                        activeTooltip = null;
-                    } else {
-                        // Show tooltip
-                        showTooltip(currentElement, tooltipText);
-                        activeTooltip = currentElement;
-
-                        // Auto-hide after 5 seconds
-                        setTimeout(() => {
-                            if (activeTooltip === currentElement) {
-                                const tooltip = document.getElementById('chordTooltip');
-                                if (tooltip) tooltip.classList.remove('visible');
-                                activeTooltip = null;
-                            }
-                        }, 5000);
-                    }
-                });
-            }
-        });
-
-        // Also handle cadence tooltips on touch devices
-        container.querySelectorAll('.cadence').forEach(cadence => {
-            const tooltipText = cadence.dataset.tooltip;
-            if (tooltipText) {
-                cadence.addEventListener('click', function(e) {
-                    const currentElement = e.currentTarget;
-                    e.stopPropagation();
-
-                    const tooltip = document.getElementById('chordTooltip');
-                    if (tooltip && tooltip.classList.contains('visible') && activeTooltip === currentElement) {
-                        tooltip.classList.remove('visible');
-                        activeTooltip = null;
-                    } else {
-                        showTooltip(currentElement, tooltipText);
-                        activeTooltip = currentElement;
-
-                        setTimeout(() => {
-                            if (activeTooltip === currentElement) {
-                                const tooltip = document.getElementById('chordTooltip');
-                                if (tooltip) tooltip.classList.remove('visible');
-                                activeTooltip = null;
-                            }
-                        }, 5000);
-                    }
-                });
-            }
-        });
-    }
-
-    // Add hover handlers for cadence tooltips (desktop)
+    // Tooltips of the titles (touch) and of the cadences
     if (hasHover) {
-        container.querySelectorAll('.cadence').forEach(cadence => {
-            const tooltipText = cadence.dataset.tooltip;
-            if (tooltipText) {
-                cadence.addEventListener('pointerenter', function() {
-                    showTooltip(this, tooltipText);
-                });
-                cadence.addEventListener('pointerleave', function() {
-                    const tooltip = document.getElementById('chordTooltip');
-                    if (tooltip) tooltip.classList.remove('visible');
-                });
-            }
-        });
+        container.querySelectorAll('.cadence').forEach(cadence => showTooltipOnHover(cadence, () => cadence.dataset.tooltip));
+    } else if (hasTouch) {
+        container.querySelectorAll('.progression-title, .cadence').forEach(element => toggleTooltipOnTap(element, () => element.dataset.tooltip));
     }
 
     // Add hover handlers for tooltips and interactive voice leading
@@ -1369,8 +1350,7 @@ function renderProgressions() {
                 }
 
                 // Always hide tooltip on leave
-                const tooltip = document.getElementById('chordTooltip');
-                if (tooltip) tooltip.classList.remove('visible');
+                hideTooltip();
             });
 
             // Click to lock/unlock voice leading (desktop)
@@ -1421,21 +1401,8 @@ function renderProgressions() {
 
                     // Also show the tooltip: the chord in words, and its description
                     // except in the Keyboard view, which prints it on the card
-                    {
-                        const roleText = getPadTooltipText(currentPad);
-                        if (roleText) {
-                            showTooltip(currentPad, roleText);
-                            activeTooltip = currentPad;
-                            // Auto-hide after 3 seconds
-                            setTimeout(() => {
-                                if (activeTooltip === currentPad) {
-                                    const tooltip = document.getElementById('chordTooltip');
-                                    if (tooltip) tooltip.classList.remove('visible');
-                                    activeTooltip = null;
-                                }
-                            }, 3000);
-                        }
-                    }
+                    const tooltipText = getPadTooltipText(currentPad);
+                    if (tooltipText) showTooltipFor(currentPad, tooltipText, 3000);
 
                     // Haptic feedback if available
                     if (navigator.vibrate) {
@@ -1444,13 +1411,13 @@ function renderProgressions() {
                 }, 500); // 500ms for long press
             });
 
-            pad.addEventListener('pointerup', function(e) {
+            pad.addEventListener('pointerup', () => {
                 if (longPressTimer) {
                     clearTimeout(longPressTimer);
                 }
             });
 
-            pad.addEventListener('pointercancel', function(e) {
+            pad.addEventListener('pointercancel', () => {
                 if (longPressTimer) {
                     clearTimeout(longPressTimer);
                 }
@@ -1460,29 +1427,23 @@ function renderProgressions() {
 
     // Add click handlers for playing chords
     container.querySelectorAll('.chord-pad').forEach(pad => {
-        pad.addEventListener('click', function() {
-            const notes = this.getAttribute('data-notes').split(',').map(Number);
-
-            // In staff context, play notes sequentially as eighth notes at 90 BPM
+        pad.addEventListener('click', () => {
+            const notes = padNotes(pad);
             if (currentContext === 'staff') {
-                playNotesSequentially(notes);
-                this.classList.add('playing');
-                // Remove playing class after all notes have played
-                const totalDuration = getSequentialDuration(notes.length);
-                setTimeout(() => this.classList.remove('playing'), totalDuration);
-            } else {
-                // In other contexts, play as a chord
-                playChord(notes);
-                this.classList.add('playing');
-                setTimeout(() => this.classList.remove('playing'), TIMING.PLAYING_FLASH);
+                playPadInSequence(pad, notes);
+                return;
             }
+            // In other contexts, play as a chord
+            playChord(notes).catch(reportSoundFailure);
+            pad.classList.add('playing');
+            setTimeout(() => pad.classList.remove('playing'), TIMING.PLAYING_FLASH);
         });
     });
 
     // Add click handlers for individual download buttons
     container.querySelectorAll('.download-btn').forEach(btn => {
         btn.addEventListener('click', function() {
-            const variantIndex = parseInt(this.getAttribute('data-variant-index'));
+            const variantIndex = Number(this.dataset.variantIndex);
             if (currentContext === 'midi') {
                 downloadSingleMIDI(variants[variantIndex]);
             } else {
@@ -1494,14 +1455,7 @@ function renderProgressions() {
     // Add custom tooltips for download buttons (desktop only)
     if (hasHover) {
         container.querySelectorAll('.download-btn').forEach(btn => {
-            btn.addEventListener('pointerenter', function() {
-                const key = currentContext === 'midi' ? 'tooltips.downloadVariantMidi' : 'tooltips.downloadVariantProgression';
-                showTooltip(this, i18n.t(key));
-            });
-            btn.addEventListener('pointerleave', function() {
-                const tooltip = document.getElementById('chordTooltip');
-                if (tooltip) tooltip.classList.remove('visible');
-            });
+            showTooltipOnHover(btn, () => i18n.t(currentContext === 'midi' ? 'tooltips.downloadVariantMidi' : 'tooltips.downloadVariantProgression'));
         });
     }
 
@@ -1510,7 +1464,7 @@ function renderProgressions() {
     document.getElementById('downloadAllBtn').style.display = 'block';
 }
 
-function exportProgressions() {
+async function exportProgressions() {
     if (variants.length === 0) {
         showNotification(i18n.t('errors.generateFirst'), 'warning');
         return;
@@ -1529,16 +1483,15 @@ function exportProgressions() {
         zip.file(fileName, JSON.stringify(progressionData, null, 4));
     });
 
-    zip.generateAsync({ type: 'blob' }).then(blob => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = sanitizeFileName(`${progressionName}_All-Variants`) + '.zip';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    });
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = sanitizeFileName(`${progressionName}_All-Variants`) + '.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
 }
 
 async function exportAllMIDI() {
@@ -1584,7 +1537,7 @@ async function exportAllMIDI() {
 function updatePageTranslations() {
     // Update all elements with data-i18n attributes
     document.querySelectorAll('[data-i18n]').forEach(element => {
-        const key = element.getAttribute('data-i18n');
+        const key = element.dataset.i18n;
         const translation = i18n.t(key);
 
         // Update text content, preserving any child elements
@@ -1602,106 +1555,107 @@ function updatePageTranslations() {
 
     // Names of the controls that have no visible label
     document.querySelectorAll('[data-i18n-aria-label]').forEach(element => {
-        element.setAttribute('aria-label', i18n.t(element.getAttribute('data-i18n-aria-label')));
+        element.setAttribute('aria-label', i18n.t(element.dataset.i18nAriaLabel));
     });
 
     // Repopulate dropdowns with translated text
     populateSelects();
 }
 
-// Event listeners
-document.addEventListener('DOMContentLoaded', async function() {
-    // Initialize i18n with current language
-    const currentLang = i18n.getCurrentLanguage();
-    const languageSelect = document.getElementById('languageSelect');
-    if (languageSelect) {
-        // Populate language selector dynamically from i18n
-        const availableLanguages = i18n.getAvailableLanguages();
-        languageSelect.innerHTML = '';
-        availableLanguages.forEach(lang => {
-            const option = document.createElement('option');
-            option.value = lang.code;
-            option.textContent = lang.name;
-            languageSelect.appendChild(option);
-        });
-        languageSelect.value = currentLang;
-
-        // Add language change event listener
-        languageSelect.addEventListener('change', async function() {
-            const newLang = this.value;
-            await i18n.setLanguage(newLang);
-            updatePageTranslations();
-
-            // These two labels are written from JS, so the data-i18n sweep
-            // above cannot reach them
-            switchContext(currentContext);
-            switchGenerationMode(generationMode, true);
-
-            // Nor the Chord Matcher's list and suggestions
-            renderChordRequirements();
-            refreshMatcherResults();
-
-            // Re-render progressions if they've been generated
-            if (hasGeneratedOnce && variants.length > 0) {
-                renderProgressions();
-            }
-        });
-    }
+// Start-up
+document.addEventListener('DOMContentLoaded', async () => {
+    fillLanguageMenu();
 
     // Load language before populating selects (with English kept in memory as
     // the fallback for any key the chosen language has not translated yet)
-    await i18n.loadLanguageWithFallback(currentLang);
+    await i18n.start();
+    document.getElementById('languageSelect').value = i18n.getCurrentLanguage();
 
     initAudioContext();
-    initMIDI();
+    initMIDI().catch(error => console.warn('MIDI set-up failed:', error));
     initProgressionsArea();
 
     // Update translations and populate selects
     updatePageTranslations();
 
-    // Load preferences: URL params take priority over localStorage
-    const prefsToApply = loadPreferences();
-
-    let savedGenerationMode = 'template'; // Default to template mode
-    if (prefsToApply) {
-        const applied = applyPreferences(prefsToApply);
-        // CRITICAL: Update state variables from applied preferences
-        if (applied) {
-            if (applied.key) selectedKey = applied.key;
-            if (applied.mode) selectedMode = applied.mode;
-            if (applied.progression) {
-                selectedProgression = applied.progression;
-                // Falls back to the first genre listing the value when the
-                // preferences predate genres or named one that does not list it
-                selectedCategory = findProgressionCategory(applied.progression, applied.genre || null);
-            }
-            if (applied.leftHanded !== undefined) isLeftHanded = applied.leftHanded;
-            // Restore saved context (will be applied after event listeners are set up)
-            if (applied.context) {
-                // Don't call switchContext yet, just store it for later
-                currentContext = applied.context;
-            }
-            // Restore saved generation mode
-            if (applied.generationMode) {
-                savedGenerationMode = applied.generationMode;
-            }
-        }
-    }
-
+    const savedGenerationMode = restorePreferences();
     updateProgressionName();
     renderChordRequirements(); // Initialize chord requirements display
-    document.getElementById('chordMatcherToggle').addEventListener('click', toggleChordMatcher);
-    document.getElementById('addChordBtn').addEventListener('click', addChordRequirement);
-    document.getElementById('clearChordsBtn').addEventListener('click', clearChordRequirements);
 
     // Initialize generation mode (restore saved mode or default to template)
     switchGenerationMode(savedGenerationMode, true); // skipSave=true during initialization
     // Update radio button to match restored mode
-    if (savedGenerationMode === 'scale') {
-        document.getElementById('scaleModeRadio').checked = true;
-    } else {
-        document.getElementById('paletteModeRadio').checked = true;
+    document.getElementById(savedGenerationMode === 'scale' ? 'scaleModeRadio' : 'paletteModeRadio').checked = true;
+
+    setupControls();
+    if (hasHover) setupHoverTooltips();
+    else if (hasTouch) setupTapTooltips();
+    setupPrintOrientation();
+    setupKeyboardPads();
+    if (hasTouch && isTablet) setupOrientationChanges();
+
+    // Initialize context (use saved context or default to 'mpc')
+    switchContext(currentContext);
+
+    registerServiceWorker();
+});
+
+function fillLanguageMenu() {
+    const languageSelect = document.getElementById('languageSelect');
+    languageSelect.replaceChildren(...i18n.getAvailableLanguages().map(({ code, name }) => new Option(name, code)));
+    languageSelect.addEventListener('change', () => {
+        changeLanguage(languageSelect.value).catch(error => {
+            console.error('Could not change the language:', error);
+            languageSelect.value = i18n.getCurrentLanguage();
+        });
+    });
+}
+
+async function changeLanguage(language) {
+    await i18n.setLanguage(language);
+    updatePageTranslations();
+
+    // These two labels are written from JS, so the data-i18n sweep
+    // above cannot reach them
+    switchContext(currentContext);
+    switchGenerationMode(generationMode, true);
+
+    // Nor the Chord Matcher's list and suggestions
+    renderChordRequirements();
+    refreshMatcherResults();
+
+    // Re-render progressions if they've been generated
+    if (hasGeneratedOnce && variants.length > 0) {
+        renderProgressions();
     }
+}
+
+/**
+ * Take over the preferences: the address's take priority over the stored ones.
+ * @returns {string} The saved generation mode, which the caller switches to
+ */
+function restorePreferences() {
+    const applied = applyPreferences(loadPreferences());
+    if (!applied) return 'template';
+
+    if (applied.key) selectedKey = applied.key;
+    if (applied.mode) selectedMode = applied.mode;
+    if (applied.progression) {
+        selectedProgression = applied.progression;
+        // Falls back to the first genre listing the value when the
+        // preferences predate genres or named one that does not list it
+        selectedCategory = findProgressionCategory(applied.progression, applied.genre || null);
+    }
+    if (applied.leftHanded !== undefined) isLeftHanded = applied.leftHanded;
+    // Only stored: switchContext() is called once the listeners are set up
+    if (applied.context) currentContext = applied.context;
+    return applied.generationMode || 'template';
+}
+
+function setupControls() {
+    document.getElementById('chordMatcherToggle').addEventListener('click', toggleChordMatcher);
+    document.getElementById('addChordBtn').addEventListener('click', addChordRequirement);
+    document.getElementById('clearChordsBtn').addEventListener('click', clearChordRequirements);
 
     // Add event listeners for generation mode toggle
     document.getElementById('paletteModeRadio').addEventListener('change', function() {
@@ -1742,184 +1696,12 @@ document.addEventListener('DOMContentLoaded', async function() {
 
     document.getElementById('generateBtn').addEventListener('click', generateProgressions);
 
-    // Handle Download/Print button based on context
-    document.getElementById('downloadAllBtn').addEventListener('click', () => {
-        if (currentContext === 'mpc') {
-            exportProgressions();
-        } else if (currentContext === 'midi') {
-            exportAllMIDI();
-        } else {
-            printAllProgressions();
-        }
-    });
+    document.getElementById('downloadAllBtn').addEventListener('click', downloadOrPrintAll);
 
     // Context tab switching
     document.querySelectorAll('.context-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            const context = tab.getAttribute('data-context');
-            switchContext(context);
-        });
+        tab.addEventListener('click', () => switchContext(tab.dataset.context));
     });
-
-    // Custom tooltips for mode option labels (desktop only)
-    if (hasHover) {
-        const paletteModeLabel = document.getElementById('paletteModeLabel');
-        paletteModeLabel.addEventListener('pointerenter', function() {
-            showTooltip(this, i18n.t('tooltips.paletteMode'));
-        });
-        paletteModeLabel.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        const scaleModeLabel = document.getElementById('scaleModeLabel');
-        scaleModeLabel.addEventListener('pointerenter', function() {
-            showTooltip(this, i18n.t('tooltips.scaleMode'));
-        });
-        scaleModeLabel.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        // Custom tooltip for MIDI selector
-        const midiSelector = document.getElementById('midiSelector');
-        midiSelector.addEventListener('pointerenter', function() {
-            showTooltip(this, i18n.t('tooltips.keyboardShortcuts'));
-        });
-        midiSelector.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        // Custom tooltip for the MPC Pads context tab
-        const mpcTab = document.querySelector('.context-tab[data-context="mpc"]');
-        mpcTab.addEventListener('pointerenter', function() {
-            showTooltip(this, i18n.t('tooltips.mpcPads'));
-        });
-        mpcTab.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        // Custom tooltip for the download/print-all button (dynamic based on context)
-        const downloadAllBtn = document.getElementById('downloadAllBtn');
-        downloadAllBtn.addEventListener('pointerenter', function() {
-            const key = currentContext === 'mpc' ? 'tooltips.downloadAllProgression'
-                      : currentContext === 'midi' ? 'tooltips.downloadAllMidi'
-                      : null;
-            if (key) showTooltip(this, i18n.t(key));
-        });
-        downloadAllBtn.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        // Custom tooltips for progressionSelect (dynamic based on state)
-        const progressionSelect = document.getElementById('progressionSelect');
-        progressionSelect.addEventListener('pointerenter', function() {
-            if (this.disabled) {
-                showTooltip(this, i18n.t('tooltips.progressionPaletteDisabled'));
-            } else {
-                showTooltip(this, i18n.t('tooltips.progressionPaletteEnabled'));
-            }
-        });
-        progressionSelect.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-
-        // Custom tooltips for modeSelect (dynamic based on state)
-        const modeSelect = document.getElementById('modeSelect');
-        modeSelect.addEventListener('pointerenter', function() {
-            if (this.disabled) {
-                showTooltip(this, i18n.t('tooltips.modeSelectDisabled'));
-            }
-            // No tooltip when enabled (empty state)
-        });
-        modeSelect.addEventListener('pointerleave', function() {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip) tooltip.classList.remove('visible');
-        });
-    }
-
-    // Tablet/Touch: Tap to show tooltips (with auto-hide)
-    if (hasTouch && !hasHover) {
-        // Helper to toggle tooltip on tap
-        function setupTapTooltip(element, tooltipTextOrCallback) {
-            element.addEventListener('click', function(e) {
-                const currentElement = e.currentTarget;
-
-                // If element is a label, allow the click to propagate (for radio/checkbox)
-                if (element.tagName === 'LABEL') {
-                    // Don't prevent default, let the label work normally
-                } else {
-                    e.stopPropagation();
-                }
-
-                // Get tooltip text (can be string or function)
-                const tooltipText = typeof tooltipTextOrCallback === 'function'
-                    ? tooltipTextOrCallback.call(currentElement)
-                    : tooltipTextOrCallback;
-
-                if (tooltipText) {
-                    const tooltip = document.getElementById('chordTooltip');
-                    if (tooltip && tooltip.classList.contains('visible') && activeTooltip === currentElement) {
-                        // Already showing this tooltip, hide it
-                        tooltip.classList.remove('visible');
-                        activeTooltip = null;
-                    } else {
-                        // Show tooltip
-                        showTooltip(currentElement, tooltipText);
-                        activeTooltip = currentElement;
-
-                        // Auto-hide after 5 seconds
-                        setTimeout(() => {
-                            if (activeTooltip === currentElement) {
-                                const tooltip = document.getElementById('chordTooltip');
-                                if (tooltip) tooltip.classList.remove('visible');
-                                activeTooltip = null;
-                            }
-                        }, 5000);
-                    }
-                }
-            });
-        }
-
-        // Hide tooltip when tapping outside
-        document.addEventListener('click', function(e) {
-            const tooltip = document.getElementById('chordTooltip');
-            if (tooltip && activeTooltip && !activeTooltip.contains(e.target)) {
-                tooltip.classList.remove('visible');
-                activeTooltip = null;
-            }
-        });
-
-        // Setup tap tooltips for labels
-        const paletteModeLabel = document.getElementById('paletteModeLabel');
-        setupTapTooltip(paletteModeLabel, () => i18n.t('tooltips.paletteMode'));
-
-        const scaleModeLabel = document.getElementById('scaleModeLabel');
-        setupTapTooltip(scaleModeLabel, () => i18n.t('tooltips.scaleMode'));
-
-        // MIDI selector (informational only, keyboard doesn't work on tablets)
-        const midiSelector = document.getElementById('midiSelector');
-        setupTapTooltip(midiSelector, () => i18n.t('tooltips.keyboardShortcutsTouch'));
-
-        // Progression select (dynamic tooltip)
-        const progressionSelect = document.getElementById('progressionSelect');
-        setupTapTooltip(progressionSelect, function() {
-            return i18n.t(this.disabled ? 'tooltips.progressionPaletteDisabled' : 'tooltips.progressionPaletteEnabled');
-        });
-
-        // Mode select (dynamic tooltip)
-        const modeSelect = document.getElementById('modeSelect');
-        setupTapTooltip(modeSelect, function() {
-            if (this.disabled) {
-                return i18n.t('tooltips.modeSelectDisabled');
-            }
-            return null; // No tooltip when enabled
-        });
-    }
 
     // Left-handed toggle for guitar
     document.getElementById('leftHandedCheckbox').addEventListener('change', function() {
@@ -1931,8 +1713,77 @@ document.addEventListener('DOMContentLoaded', async function() {
             generateProgressions();
         }
     });
+}
 
-    // Handle print orientation based on context
+// The Download/Print button does what the view calls for
+function downloadOrPrintAll() {
+    if (currentContext === 'mpc') {
+        exportProgressions().catch(error => {
+            console.error('Failed to export .progression files:', error);
+            showNotification(i18n.t('errors.exportFailed'), 'error');
+        });
+    } else if (currentContext === 'midi') {
+        exportAllMIDI().catch(error => console.error('Failed to export MIDI files:', error));
+    } else {
+        printAllProgressions();
+    }
+}
+
+const DOWNLOAD_ALL_TOOLTIPS = { mpc: 'tooltips.downloadAllProgression', midi: 'tooltips.downloadAllMidi' };
+
+const progressionSelectTooltip = () => i18n.t(document.getElementById('progressionSelect').disabled
+    ? 'tooltips.progressionPaletteDisabled'
+    : 'tooltips.progressionPaletteEnabled');
+
+// No tooltip when the mode menu is enabled
+const modeSelectTooltip = () => document.getElementById('modeSelect').disabled && i18n.t('tooltips.modeSelectDisabled');
+
+// Tooltips of the controls, by selector: under the pointer...
+const HOVER_TOOLTIPS = {
+    '#paletteModeLabel': () => i18n.t('tooltips.paletteMode'),
+    '#scaleModeLabel': () => i18n.t('tooltips.scaleMode'),
+    '#midiSelector': () => i18n.t('tooltips.keyboardShortcuts'),
+    '.context-tab[data-context="mpc"]': () => i18n.t('tooltips.mpcPads'),
+    '#downloadAllBtn': () => {
+        const key = DOWNLOAD_ALL_TOOLTIPS[currentContext];
+        return key && i18n.t(key);
+    },
+    '#progressionSelect': progressionSelectTooltip,
+    '#modeSelect': modeSelectTooltip
+};
+// ... and on a tap. The MIDI selector's is informational only: the keyboard
+// does not work on tablets.
+const TAP_TOOLTIPS = {
+    '#paletteModeLabel': HOVER_TOOLTIPS['#paletteModeLabel'],
+    '#scaleModeLabel': HOVER_TOOLTIPS['#scaleModeLabel'],
+    '#midiSelector': () => i18n.t('tooltips.keyboardShortcutsTouch'),
+    '#progressionSelect': progressionSelectTooltip,
+    '#modeSelect': modeSelectTooltip
+};
+
+function setupHoverTooltips() {
+    for (const [selector, textOf] of Object.entries(HOVER_TOOLTIPS)) {
+        showTooltipOnHover(document.querySelector(selector), textOf);
+    }
+}
+
+// Tablet/Touch: Tap to show tooltips (with auto-hide)
+function setupTapTooltips() {
+    // Hide tooltip when tapping outside
+    document.addEventListener('click', event => {
+        if (activeTooltip && !activeTooltip.contains(event.target)) {
+            hideTooltip();
+            activeTooltip = null;
+        }
+    });
+
+    for (const [selector, textOf] of Object.entries(TAP_TOOLTIPS)) {
+        toggleTooltipOnTap(document.querySelector(selector), textOf);
+    }
+}
+
+// Handle print orientation based on context
+function setupPrintOrientation() {
     let printStyleElement = null;
 
     globalThis.addEventListener('beforeprint', () => {
@@ -1960,141 +1811,91 @@ document.addEventListener('DOMContentLoaded', async function() {
             printStyleElement = null;
         }
     });
+}
 
-    // Keyboard controls for triggering pads 1-16
-    // Keys cvbndfgherty3456 map to pads, works with CAPS LOCK on
-    const keyToPad = {
-        'c': 1, 'v': 2, 'b': 3, 'n': 4,     // Bottom visual row (Row 1)
-        'd': 5, 'f': 6, 'g': 7, 'h': 8,     // Row 2
-        'e': 9, 'r': 10, 't': 11, 'y': 12,  // Row 3
-        '3': 13, '4': 14, '5': 15, '6': 16  // Top visual row (Row 4)
-    };
+// Keyboard controls for triggering pads 1-16
+// Keys cvbndfgherty3456 map to pads, works with CAPS LOCK on
+const KEY_TO_PAD = {
+    'c': 1, 'v': 2, 'b': 3, 'n': 4,     // Bottom visual row (Row 1)
+    'd': 5, 'f': 6, 'g': 7, 'h': 8,     // Row 2
+    'e': 9, 'r': 10, 't': 11, 'y': 12,  // Row 3
+    '3': 13, '4': 14, '5': 15, '6': 16  // Top visual row (Row 4)
+};
+// Calculate visible area of element in viewport
+function getVisibleArea(element) {
+    const rect = element.getBoundingClientRect();
+    const viewportHeight = globalThis.innerHeight || document.documentElement.clientHeight;
+    const viewportWidth = globalThis.innerWidth || document.documentElement.clientWidth;
+    // Calculate intersection rectangle
+    const visibleTop = Math.max(0, rect.top);
+    const visibleBottom = Math.min(viewportHeight, rect.bottom);
+    const visibleLeft = Math.max(0, rect.left);
+    const visibleRight = Math.min(viewportWidth, rect.right);
+    // Calculate visible area
+    const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+    const visibleWidth = Math.max(0, visibleRight - visibleLeft);
+    return visibleHeight * visibleWidth;
+}
+// The card with the most visible area in the viewport, or null
+function mostVisibleCard() {
+    let best = null;
+    let bestArea = 0;
+    document.querySelectorAll('#progressionsContainer .progression-card').forEach(card => {
+        const area = getVisibleArea(card);
+        if (area > bestArea) {
+            bestArea = area;
+            best = card;
+        }
+    });
+    return best;
+}
 
+// Not while the user is typing, nor for a browser shortcut like Ctrl-R
+const isPlayingKey = event => !['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName) &&
+    !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey);
+
+function setupKeyboardPads() {
     // Track pressed keys to avoid key-repeat and for note-off
-    const pressedKeys = new Map(); // key -> { notes, padElement }
-
-    // Calculate visible area of element in viewport
-    function getVisibleArea(element) {
-        const rect = element.getBoundingClientRect();
-        const viewportHeight = globalThis.innerHeight || document.documentElement.clientHeight;
-        const viewportWidth = globalThis.innerWidth || document.documentElement.clientWidth;
-
-        // Calculate intersection rectangle
-        const visibleTop = Math.max(0, rect.top);
-        const visibleBottom = Math.min(viewportHeight, rect.bottom);
-        const visibleLeft = Math.max(0, rect.left);
-        const visibleRight = Math.min(viewportWidth, rect.right);
-
-        // Calculate visible area
-        const visibleHeight = Math.max(0, visibleBottom - visibleTop);
-        const visibleWidth = Math.max(0, visibleRight - visibleLeft);
-
-        return visibleHeight * visibleWidth;
-    }
+    const pressedKeys = new Map(); // key -> { notes, pad }
 
     // Keydown: start playing chord
-    document.addEventListener('keydown', (event) => {
-        // Ignore if typing in an input field
-        if (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT' || event.target.tagName === 'TEXTAREA') {
-            return;
-        }
-
-        // Ignore if any modifier keys are pressed (allow browser shortcuts like Ctrl-R, Ctrl-T, etc.)
-        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
-            return;
-        }
-
-        // Get key in lowercase to support CAPS LOCK
+    document.addEventListener('keydown', event => {
+        if (!isPlayingKey(event)) return;
         const key = event.key.toLowerCase();
-        const padNumber = keyToPad[key];
+        const padNumber = KEY_TO_PAD[key];
+        if (!padNumber || pressedKeys.has(key)) return; // key-repeat
 
-        if (padNumber) {
-            // Ignore key-repeat
-            if (pressedKeys.has(key)) {
-                return;
-            }
+        // Prevent default browser behavior
+        event.preventDefault();
 
-            // Prevent default browser behavior
-            event.preventDefault();
+        const pad = mostVisibleCard()?.querySelector(`.chord-pad[data-pad-id="${padNumber}"]`);
+        if (!pad) return;
+        const notes = padNotes(pad);
 
-            // Find the progression card with the most visible area in viewport
-            const container = document.getElementById('progressionsContainer');
-            const allCards = container.querySelectorAll('.progression-card');
-
-            let mostVisibleCard = null;
-            let maxVisibleArea = 0;
-
-            allCards.forEach(card => {
-                const visibleArea = getVisibleArea(card);
-                if (visibleArea > maxVisibleArea) {
-                    maxVisibleArea = visibleArea;
-                    mostVisibleCard = card;
-                }
-            });
-
-            // Find and play the pad in the most visible card
-            if (mostVisibleCard) {
-                const pads = mostVisibleCard.querySelectorAll('.chord-pad');
-                pads.forEach(pad => {
-                    const padText = pad.querySelector('.pad-number');
-                    const expectedText = hasTouch ? `${padNumber}` : `PAD ${padNumber}`;
-                    if (padText?.textContent === expectedText) {
-                        const notes = pad.dataset.notes.split(',').map(Number);
-
-                        // In staff context, play sequentially (click behavior)
-                        if (currentContext === 'staff') {
-                            playNotesSequentially(notes);
-                            pad.classList.add('playing');
-                            const totalDuration = getSequentialDuration(notes.length);
-                            setTimeout(() => pad.classList.remove('playing'), totalDuration);
-                        } else {
-                            // Start sustained chord for keyboard
-                            startChord(notes);
-                            pad.classList.add('playing');
-
-                            // Activate voice leading hover effect
-                            activateVoiceLeadingHover(pad);
-
-                            // Store for keyup event
-                            pressedKeys.set(key, { notes, padElement: pad });
-                        }
-                    }
-                });
-            }
+        // In staff context, play sequentially (click behavior)
+        if (currentContext === 'staff') {
+            playPadInSequence(pad, notes);
+            return;
         }
+        // Start sustained chord for keyboard
+        startChord(notes).catch(reportSoundFailure);
+        pad.classList.add('playing');
+        activateVoiceLeadingHover(pad);
+        // Store for keyup event
+        pressedKeys.set(key, { notes, pad });
     });
 
     // Keyup: stop playing chord
-    document.addEventListener('keyup', (event) => {
-        // Ignore if typing in an input field
-        if (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT' || event.target.tagName === 'TEXTAREA') {
-            return;
-        }
-
-        // Ignore if any modifier keys are pressed
-        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
-            return;
-        }
-
-        // Get key in lowercase to support CAPS LOCK
+    document.addEventListener('keyup', event => {
+        if (!isPlayingKey(event)) return;
         const key = event.key.toLowerCase();
+        const pressed = pressedKeys.get(key);
+        if (!pressed) return;
 
-        if (pressedKeys.has(key)) {
-            const { notes, padElement } = pressedKeys.get(key);
-
-            // Stop the chord
-            stopChord(notes);
-
-            // Remove visual feedback
-            if (padElement) {
-                padElement.classList.remove('playing');
-                // Deactivate voice leading hover effect
-                deactivateVoiceLeadingHover(padElement);
-            }
-
-            // Remove from pressed keys
-            pressedKeys.delete(key);
-        }
+        stopChord(pressed.notes);
+        pressed.pad.classList.remove('playing');
+        deactivateVoiceLeadingHover(pressed.pad);
+        pressedKeys.delete(key);
     });
 
     // Release all notes when the page loses focus or is hidden. 'blur' alone is
@@ -2104,11 +1905,7 @@ document.addEventListener('DOMContentLoaded', async function() {
         stopAllNotes();
 
         // Clear visual feedback
-        pressedKeys.forEach(({ padElement }) => {
-            if (padElement) {
-                padElement.classList.remove('playing');
-            }
-        });
+        pressedKeys.forEach(({ pad }) => pad.classList.remove('playing'));
         pressedKeys.clear();
     };
 
@@ -2117,49 +1914,31 @@ document.addEventListener('DOMContentLoaded', async function() {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') releaseAllNotes();
     });
+}
 
-    // Tablet: Handle orientation changes smoothly
-    if (hasTouch && isTablet) {
-        let currentOrientation = globalThis.matchMedia("(orientation: portrait)").matches ? 'portrait' : 'landscape';
+// Tablet: Handle orientation changes smoothly
+function setupOrientationChanges() {
+    globalThis.matchMedia('(orientation: portrait)').addEventListener('change', () => {
+        // Clear any locked voice leading visualization
+        if (voiceLeadingLocked) {
+            deactivateVoiceLeadingHover(voiceLeadingLocked);
+            voiceLeadingLocked = null;
+        }
 
-        // Listen for orientation changes
-        const orientationQuery = globalThis.matchMedia("(orientation: portrait)");
-        orientationQuery.addEventListener('change', (e) => {
-            const newOrientation = e.matches ? 'portrait' : 'landscape';
+        // Hide any active tooltips
+        if (activeTooltip) {
+            hideTooltip();
+            activeTooltip = null;
+        }
 
-            if (newOrientation !== currentOrientation) {
-                currentOrientation = newOrientation;
-
-                // Clear any locked voice leading visualization
-                if (voiceLeadingLocked) {
-                    deactivateVoiceLeadingHover(voiceLeadingLocked);
-                    voiceLeadingLocked = null;
-                }
-
-                // Hide any active tooltips
-                if (activeTooltip) {
-                    const tooltip = document.getElementById('chordTooltip');
-                    if (tooltip) tooltip.classList.remove('visible');
-                    activeTooltip = null;
-                }
-
-                // If progressions have been generated, trigger a small delay to let CSS settle
-                // This helps with rendering issues during orientation change
-                if (hasGeneratedOnce) {
-                    setTimeout(() => {
-                        // Force a reflow to ensure CSS media queries take effect
-                        void document.body.offsetHeight;
-                    }, 100);
-                }
-            }
-        });
-    }
-
-    // Initialize context (use saved context or default to 'mpc')
-    switchContext(currentContext);
-
-    registerServiceWorker();
-});
+        // If progressions have been generated, trigger a small delay to let CSS settle
+        // This helps with rendering issues during orientation change: reading
+        // the size forces a reflow, so that CSS media queries take effect
+        if (hasGeneratedOnce) {
+            setTimeout(() => document.body.getBoundingClientRect(), 100);
+        }
+    });
+}
 
 /**
  * Register the service worker that makes the app work offline.

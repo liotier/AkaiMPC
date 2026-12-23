@@ -30,9 +30,9 @@ export const USE_UNICODE_ACCIDENTALS = true;
  */
 export function mpcSafe(s) {
     return String(s)
-        .split(EM_DASH).join(' ')
-        .split('-').join(' ')
-        .replace(/\s+/g, ' ')
+        .replaceAll(EM_DASH, ' ')
+        .replaceAll('-', ' ')
+        .replaceAll(/\s+/g, ' ')
         .trim();
 }
 
@@ -46,16 +46,16 @@ export function mpcSafe(s) {
  */
 export function fileSafe(s) {
     return String(s)
-        .split(EM_DASH).join('-')
+        .replaceAll(EM_DASH, '-')
         // eslint-disable-next-line no-control-regex -- control characters are stripped from file names on purpose
-        .replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
-        .replace(/\s+/g, ' ')
+        .replaceAll(/[\\/:*?"<>|\u0000-\u001F]/g, '_')
+        .replaceAll(/\s+/g, ' ')
         .trim();
 }
 
 function applyAccidentalPolicy(s) {
     if (USE_UNICODE_ACCIDENTALS) return s;
-    return String(s).split('♭').join('b').split('♯').join('#');
+    return String(s).replaceAll('♭', 'b').replaceAll('♯', '#');
 }
 
 // sanitizeFileName() in app.js truncates to 120 characters; do the same here

@@ -68,10 +68,10 @@ export function chordPriority(chordType, palettePriorities) {
     if (!palettePriorities) return 2; // Default: allowed
 
     const sonority = SOUNDING_FAMILY[chordType] || chordType;
-    if (palettePriorities.preferred && palettePriorities.preferred.includes(sonority)) {
+    if (palettePriorities.preferred?.includes(sonority)) {
         return 3; // Preferred - highest priority
     }
-    if (palettePriorities.avoided && palettePriorities.avoided.includes(sonority)) {
+    if (palettePriorities.avoided?.includes(sonority)) {
         return 1; // Avoided - lowest priority
     }
     // Default to allowed (or explicitly in allowed list)
@@ -107,7 +107,7 @@ export function analyzeExistingChords(chords) {
         }
 
         // Check for secondary dominants
-        if (chord.romanNumeral && chord.romanNumeral.includes('/')) {
+        if (chord.romanNumeral?.includes('/')) {
             analysis.hasSecondary = true;
         }
 
@@ -177,7 +177,7 @@ export function determineChordFunction(romanNumeral) {
     if (romanNumeral.includes('/')) return 'chromatic';                    // an applied chord
 
     const parsed = parseRomanStem(romanNumeral);
-    if (!parsed || parsed.degree === null) return 'chromatic';
+    if (!parsed?.degree) return 'chromatic';
 
     if (parsed.accidentals === '') return NATURAL_DEGREE_FUNCTION[parsed.degree][parsed.lower ? 1 : 0];
     if (parsed.accidentals === '♭' || parsed.accidentals === 'b') return FLAT_DEGREE_FUNCTION[parsed.degree] || 'chromatic';
@@ -199,27 +199,24 @@ export function determineChordFunction(romanNumeral) {
  * the pools are exactly what they were before. Order breaks ties, after score
  * and common usage; the new candidates come last.
  *
- * @param {number} keyOffset - The key's pitch class
- * @param {number[]} scaleDegrees - The major scale
- * @param {Object} analysis - From analyzeExistingChords()
- * @param {string} variantType - The style
- * @param {'major'|'minor'} [tonality='major'] - From templateTonality()
- * @param {Object|null} [palettePriorities=null] - The template's
- * @param {string[]|null} [paletteFilter=null] - The template's
- * @param {Object} [spelling] - From templateSpelling()
- * @param {Array<Object>} [progressionChords=[]] - The progression's pads, whose
- *   mode flips are offered
- * @param {Object|null} [row4Hint=null] - The template's `row4` hint
+ * @param {Object} options
+ * @param {number} options.keyOffset - The key's pitch class
+ * @param {number[]} options.scaleDegrees - The major scale
+ * @param {Object} options.analysis - From analyzeExistingChords()
+ * @param {string} options.variantType - The style
+ * @param {'major'|'minor'} [options.tonality='major'] - From templateTonality()
+ * @param {Object|null} [options.palettePriorities=null] - The template's
+ * @param {string[]|null} [options.paletteFilter=null] - The template's
+ * @param {Object} [options.spelling] - From templateSpelling()
+ * @param {Array<Object>} [options.progressionChords=[]] - The progression's
+ *   pads, whose mode flips are offered
+ * @param {Object|null} [options.row4Hint=null] - The template's `row4` hint
  * @returns {Array<Object>} Candidates with priority and excludedByFilter
  */
-export function generateRow4Candidates(keyOffset, scaleDegrees, analysis, variantType, tonality = 'major', palettePriorities = null, paletteFilter = null, spelling = templateSpelling(keys[keyOffset], tonality), progressionChords = [], row4Hint = null) {
+export function generateRow4Candidates({ keyOffset, scaleDegrees, analysis, variantType, tonality = 'major',
+    palettePriorities = null, paletteFilter = null, spelling = templateSpelling(keys[keyOffset], tonality),
+    progressionChords = [], row4Hint = null }) {
     const candidates = [];
-    const tonic = scaleDegrees[0];
-
-    // Spec 10 is opt-in: its candidates, its categories and VI's lower usage
-    // apply only to a template whose hint prefers the category (§8.1 there)
-    const mediants = Boolean(row4Hint?.prefer?.includes('mediant'));
-    const modeFlips = Boolean(row4Hint?.prefer?.includes('modeFlip'));
 
     // Every candidate is named after its numeral, in the variant's spelling
     // context: the VI of A is F#, not Gb (docs/improvements/13-spelling.md)
@@ -234,105 +231,13 @@ export function generateRow4Candidates(keyOffset, scaleDegrees, analysis, varian
         commonUsage
     });
 
-    // V7, the dominant seventh: in a minor key the harmonic minor's
-    const addDominant = () => {
-        if (!analysis.hasDominant7 && scaleDegrees.length > 4) add('V7', scaleDegrees[4], 'dom7', 'dominant', 1.0);
-    };
-    // Augmented sixths, rooted on ♭6, in the classical styles
-    const addAugmentedSixths = () => {
-        if (variantType !== 'Classic' && variantType !== 'Jazz') return;
-        const flatSix = (tonic + 8) % 12;
-        add('It+6', flatSix, 'It6', 'augmented6th', 0.3);
-        add('Ger+6', flatSix, 'Ger6', 'augmented6th', 0.3);
-        add('Fr+6', flatSix, 'Fr6', 'augmented6th', 0.2);
-    };
-    // ♭II, the Neapolitan, and in Jazz the tritone substitute for V7
-    const addNeapolitanAndSubstitute = () => {
-        add('♭II', (tonic + 1) % 12, 'major', 'chromatic', 0.4);
-        if (variantType === 'Jazz') add('SubV7', (scaleDegrees[4] + 6) % 12, 'dom7', 'substitution', 0.5);
-    };
-
-    if (tonality === 'minor') {
-        add('IV', scaleDegrees[3], 'major', 'borrowed', 0.8);      // Dorian subdominant
-        add('I', tonic, 'major', 'borrowed', 0.5);                 // Picardy third
-        addDominant();
-        add('vii°7', scaleDegrees[6], 'dim7', 'dominant', 0.6);    // harmonic minor's leading-tone seventh
-        // Applied dominants, each a fifth above its target: the key's own degrees
-        add('V7/V', 2, 'dom7', 'secondary', 0.7);
-        add('V7/iv', 0, 'dom7', 'secondary', 0.6);                 // the tonic as I7
-        add('V7/♭III', 10, 'dom7', 'secondary', 0.5);              // ♭VII7
-        add('V7/♭VI', 3, 'dom7', 'secondary', 0.5);                // ♭III7
-        add('V7/♭VII', 5, 'dom7', 'secondary', 0.4);               // IV7
-        addAugmentedSixths();
-        addNeapolitanAndSubstitute();
-        if (variantType === 'Modal') add('ii', scaleDegrees[1], 'minor', 'borrowed', 0.3); // Dorian supertonic
-        // Last, so that a tie goes to the chords the pool always had: the
-        // chromatic mediants of the minor tonic, minor like it, each sharing one
-        // note with it; and the hexatonic pole, the major triad a major third up,
-        // which shares none (spec 10 §3.1)
-        if (mediants) {
-            add('♭vi', (tonic + 8) % 12, 'minor', 'mediant', 0.6);
-            add('iii', (tonic + 4) % 12, 'minor', 'mediant', 0.5);
-            add('♭iii', (tonic + 3) % 12, 'minor', 'mediant', 0.5);
-            add('vi', (tonic + 9) % 12, 'minor', 'mediant', 0.4);
-            add('III', (tonic + 4) % 12, 'major', 'mediant', 0.4);
-        }
-    } else {
-        // Under a hint that prefers mediants, ♭VI, VI and ♭III compete as the
-        // mediants they are, and VI at the usage of the other mediants (spec 10 D1)
-        const borrowedOrMediant = mediants ? 'mediant' : 'borrowed';
-        // Borrowed from the parallel minor; ♭VI is also the downward major-third
-        // mediant, and under a mediant hint competes as one (spec 10 D1)
-        add('♭VII', (tonic + 10) % 12, 'major', 'borrowed', 0.9);
-        add('♭VI', (tonic + 8) % 12, 'major', borrowedOrMediant, 0.8);
-        addDominant();
-        if (!analysis.hasSubdominant && scaleDegrees.length > 1) add('ii7', scaleDegrees[1], 'minor7', 'subdominant', 0.85);
-        if (scaleDegrees.length > 3) add('iv', scaleDegrees[3], 'minor', 'borrowed', 0.85);
-        // A major VI is a major triad on the submediant - the quality changes,
-        // not the root. Raising the root built the chord on the flat seventh and
-        // still labelled it VI. It is the downward minor-third mediant
-        if (scaleDegrees.length > 5) add('VI', scaleDegrees[5], 'major', borrowedOrMediant, mediants ? 0.6 : 0.8);
-        // Applied dominants, a fifth above their targets, from the major scale
-        // whatever the mode: in C, V7/V = D7, V7/ii = A7, V7/vi = E7, V7/IV = C7
-        if (scaleDegrees.length > 1) {
-            add('V7/V', 2, 'dom7', 'secondary', 0.7);
-            add('V7/ii', 9, 'dom7', 'secondary', 0.5);
-            add('V7/vi', 4, 'dom7', 'secondary', 0.5);
-            add('V7/IV', 0, 'dom7', 'secondary', 0.4);
-        }
-        addAugmentedSixths();
-        add('♭III', (tonic + 3) % 12, 'major', borrowedOrMediant, 0.5);
-        addNeapolitanAndSubstitute();
-        if (variantType === 'Modal') add('II', (tonic + 2) % 12, 'major', 'modal', 0.3); // Lydian II
-        // Last, so that a tie goes to the chords the pool always had: the upward
-        // major-third mediant, and the hexatonic pole, the minor triad on ♭6,
-        // which shares no note with the tonic (spec 10 §3.1)
-        if (mediants) {
-            add('III', (tonic + 4) % 12, 'major', 'mediant', 0.6);
-            add('♭vi', (tonic + 8) % 12, 'minor', 'mediant', 0.4);
-        }
-    }
-
-    // Mode flips: every distinct root of a major or minor progression chord, as
-    // the triad of the other family. The numeral is the progression chord's stem
-    // with its case inverted, its accidental kept and no suffix: IV becomes iv,
-    // ♭VI ♭vi, i I. The tonic's flip is the likeliest (spec 10 §3.2). An applied
-    // chord has no numeral a flip could take, and produces none.
-    const flipped = new Set();
-    for (const chord of modeFlips ? progressionChords : []) {
-        const family = getChordFamily(chord.chordType);
-        if ((family !== 'major' && family !== 'minor') || !chord.romanNumeral || chord.romanNumeral.includes('/')) continue;
-        const parsed = parseRomanStem(chord.romanNumeral);
-        if (!parsed || parsed.degree === null) continue;
-        const index = FLIP_DEGREE_INDEX[parsed.degree];
-        let shift = 0;
-        for (const symbol of parsed.accidentals) shift += symbol === '♭' || symbol === 'b' ? -1 : 1;
-        const root = ((tonic + MAJOR_SCALE_STEPS[index] + shift) % 12 + 12) % 12;
-        if (flipped.has(root)) continue;
-        flipped.add(root);
-        const type = family === 'major' ? 'minor' : 'major';
-        add(parsed.accidentals + getRomanNumeralForChord(index, type), root, type, 'modeFlip', root === tonic % 12 ? 0.6 : 0.5);
-    }
+    // Spec 10 is opt-in: its candidates, its categories and VI's lower usage
+    // apply only to a template whose hint prefers the category (§8.1 there)
+    const mediants = Boolean(row4Hint?.prefer?.includes('mediant'));
+    const pool = { add, tonic: scaleDegrees[0], scaleDegrees, analysis, variantType, mediants };
+    if (tonality === 'minor') addMinorPool(pool);
+    else addMajorPool(pool);
+    if (row4Hint?.prefer?.includes('modeFlip')) addModeFlips(pool, progressionChords);
 
     // Each candidate carries what the template thinks of it, so selection can
     // exclude, reward or re-admit it without asking again.
@@ -341,6 +246,122 @@ export function generateRow4Candidates(keyOffset, scaleDegrees, analysis, varian
         priority: chordPriority(candidate.chordType, palettePriorities),
         excludedByFilter: Boolean(paletteFilter) && !paletteFilter.includes(candidate.chordType)
     }));
+}
+
+// V7, the dominant seventh: in a minor key the harmonic minor's
+function addDominant({ add, analysis, scaleDegrees }) {
+    if (!analysis.hasDominant7 && scaleDegrees.length > 4) add('V7', scaleDegrees[4], 'dom7', 'dominant', 1.0);
+}
+
+// Augmented sixths, rooted on ♭6, in the classical styles
+function addAugmentedSixths({ add, tonic, variantType }) {
+    if (variantType !== 'Classic' && variantType !== 'Jazz') return;
+    const flatSix = (tonic + 8) % 12;
+    add('It+6', flatSix, 'It6', 'augmented6th', 0.3);
+    add('Ger+6', flatSix, 'Ger6', 'augmented6th', 0.3);
+    add('Fr+6', flatSix, 'Fr6', 'augmented6th', 0.2);
+}
+
+// ♭II, the Neapolitan, and in Jazz the tritone substitute for V7
+function addNeapolitanAndSubstitute({ add, tonic, scaleDegrees, variantType }) {
+    add('♭II', (tonic + 1) % 12, 'major', 'chromatic', 0.4);
+    if (variantType === 'Jazz') add('SubV7', (scaleDegrees[4] + 6) % 12, 'dom7', 'substitution', 0.5);
+}
+
+function addMinorPool(pool) {
+    const { add, tonic, scaleDegrees, variantType, mediants } = pool;
+    add('IV', scaleDegrees[3], 'major', 'borrowed', 0.8);      // Dorian subdominant
+    add('I', tonic, 'major', 'borrowed', 0.5);                 // Picardy third
+    addDominant(pool);
+    add('vii°7', scaleDegrees[6], 'dim7', 'dominant', 0.6);    // harmonic minor's leading-tone seventh
+    // Applied dominants, each a fifth above its target: the key's own degrees
+    add('V7/V', 2, 'dom7', 'secondary', 0.7);
+    add('V7/iv', 0, 'dom7', 'secondary', 0.6);                 // the tonic as I7
+    add('V7/♭III', 10, 'dom7', 'secondary', 0.5);              // ♭VII7
+    add('V7/♭VI', 3, 'dom7', 'secondary', 0.5);                // ♭III7
+    add('V7/♭VII', 5, 'dom7', 'secondary', 0.4);               // IV7
+    addAugmentedSixths(pool);
+    addNeapolitanAndSubstitute(pool);
+    if (variantType === 'Modal') add('ii', scaleDegrees[1], 'minor', 'borrowed', 0.3); // Dorian supertonic
+    // Last, so that a tie goes to the chords the pool always had: the
+    // chromatic mediants of the minor tonic, minor like it, each sharing one
+    // note with it; and the hexatonic pole, the major triad a major third up,
+    // which shares none (spec 10 §3.1)
+    if (mediants) {
+        add('♭vi', (tonic + 8) % 12, 'minor', 'mediant', 0.6);
+        add('iii', (tonic + 4) % 12, 'minor', 'mediant', 0.5);
+        add('♭iii', (tonic + 3) % 12, 'minor', 'mediant', 0.5);
+        add('vi', (tonic + 9) % 12, 'minor', 'mediant', 0.4);
+        add('III', (tonic + 4) % 12, 'major', 'mediant', 0.4);
+    }
+}
+
+function addMajorPool(pool) {
+    const { add, tonic, scaleDegrees, analysis, variantType, mediants } = pool;
+    // Under a hint that prefers mediants, ♭VI, VI and ♭III compete as the
+    // mediants they are, and VI at the usage of the other mediants (spec 10 D1)
+    const borrowedOrMediant = mediants ? 'mediant' : 'borrowed';
+    // Borrowed from the parallel minor; ♭VI is also the downward major-third
+    // mediant, and under a mediant hint competes as one (spec 10 D1)
+    add('♭VII', (tonic + 10) % 12, 'major', 'borrowed', 0.9);
+    add('♭VI', (tonic + 8) % 12, 'major', borrowedOrMediant, 0.8);
+    addDominant(pool);
+    if (!analysis.hasSubdominant && scaleDegrees.length > 1) add('ii7', scaleDegrees[1], 'minor7', 'subdominant', 0.85);
+    if (scaleDegrees.length > 3) add('iv', scaleDegrees[3], 'minor', 'borrowed', 0.85);
+    // A major VI is a major triad on the submediant - the quality changes,
+    // not the root. Raising the root built the chord on the flat seventh and
+    // still labelled it VI. It is the downward minor-third mediant
+    if (scaleDegrees.length > 5) add('VI', scaleDegrees[5], 'major', borrowedOrMediant, mediants ? 0.6 : 0.8);
+    // Applied dominants, a fifth above their targets, from the major scale
+    // whatever the mode: in C, V7/V = D7, V7/ii = A7, V7/vi = E7, V7/IV = C7
+    if (scaleDegrees.length > 1) {
+        add('V7/V', 2, 'dom7', 'secondary', 0.7);
+        add('V7/ii', 9, 'dom7', 'secondary', 0.5);
+        add('V7/vi', 4, 'dom7', 'secondary', 0.5);
+        add('V7/IV', 0, 'dom7', 'secondary', 0.4);
+    }
+    addAugmentedSixths(pool);
+    add('♭III', (tonic + 3) % 12, 'major', borrowedOrMediant, 0.5);
+    addNeapolitanAndSubstitute(pool);
+    if (variantType === 'Modal') add('II', (tonic + 2) % 12, 'major', 'modal', 0.3); // Lydian II
+    // Last, so that a tie goes to the chords the pool always had: the upward
+    // major-third mediant, and the hexatonic pole, the minor triad on ♭6,
+    // which shares no note with the tonic (spec 10 §3.1)
+    if (mediants) {
+        add('III', (tonic + 4) % 12, 'major', 'mediant', 0.6);
+        add('♭vi', (tonic + 8) % 12, 'minor', 'mediant', 0.4);
+    }
+}
+
+// Mode flips: every distinct root of a major or minor progression chord, as
+// the triad of the other family. The numeral is the progression chord's stem
+// with its case inverted, its accidental kept and no suffix: IV becomes iv,
+// ♭VI ♭vi, i I. The tonic's flip is the likeliest (spec 10 §3.2). An applied
+// chord has no numeral a flip could take, and produces none.
+function addModeFlips({ add, tonic }, progressionChords) {
+    const flipped = new Set();
+    for (const chord of progressionChords) {
+        const flip = modeFlip(chord, tonic);
+        if (!flip || flipped.has(flip.root)) continue;
+        flipped.add(flip.root);
+        add(flip.romanNumeral, flip.root, flip.type, 'modeFlip', flip.root === tonic % 12 ? 0.6 : 0.5);
+    }
+}
+
+function modeFlip({ chordType, romanNumeral }, tonic) {
+    const family = getChordFamily(chordType);
+    if ((family !== 'major' && family !== 'minor') || !romanNumeral || romanNumeral.includes('/')) return null;
+    const parsed = parseRomanStem(romanNumeral);
+    if (!parsed?.degree) return null;
+    const index = FLIP_DEGREE_INDEX[parsed.degree];
+    let shift = 0;
+    for (const symbol of parsed.accidentals) shift += symbol === '♭' || symbol === 'b' ? -1 : 1;
+    const type = family === 'major' ? 'minor' : 'major';
+    return {
+        root: ((tonic + MAJOR_SCALE_STEPS[index] + shift) % 12 + 12) % 12,
+        romanNumeral: parsed.accidentals + getRomanNumeralForChord(index, type),
+        type
+    };
 }
 
 export function scoreCandidate(candidate, analysis, existingRoots) {
@@ -374,7 +395,18 @@ export function scoreCandidate(candidate, analysis, existingRoots) {
     return score;
 }
 
-export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees, variantType, tonality = 'major', palettePriorities = null, paletteFilter = null, unusedPaletteChords = [], spelling = templateSpelling(keys[keyOffset], tonality), row4Hint = null) {
+/**
+ * Row 4: the four best candidates that sound new on a grid holding
+ * existingChords. The options are those of generateRow4Candidates(), and:
+ *
+ * @param {Array<Object>} existingChords - The pads already on the grid
+ * @param {Object} options
+ * @param {Array<Object>} [options.unusedPaletteChords=[]] - The palette chords
+ *   that found no pad on rows 1-3
+ * @returns {Array<Object>} Up to four candidates
+ */
+export function selectDynamicRow4Chords(existingChords, options) {
+    const { palettePriorities = null, paletteFilter = null, unusedPaletteChords = [], row4Hint = null } = options;
     const analysis = analyzeExistingChords(existingChords);
     // Roots in the tonic's frame, the frame of candidate.root, read from each
     // chord's degree. The voiced bass, which the styles move by key, once stood
@@ -394,7 +426,7 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     const scoreAndSort = list => list
         .map(candidate => ({ ...candidate, score: scoreCandidate(candidate, analysis, existingRoots) + (preferredCategories.has(candidate.category) ? 1 : 0) }))
         // Sort by score (descending) and then by common usage as tiebreaker
-        .sort((a, b) => b.score !== a.score ? b.score - a.score : b.commonUsage - a.commonUsage);
+        .sort((a, b) => b.score - a.score || b.commonUsage - a.commonUsage);
 
     // What the grid already sounds like. A candidate that sounds like a pad on
     // rows 1-3 under another name (a German sixth is the ♭VI7 already there) is
@@ -412,9 +444,9 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     };
     const soundsNew = candidate => !takenSignatures.has(pcSignature(candidate.notes));
 
-    const allCandidates = generateRow4Candidates(keyOffset, scaleDegrees, analysis, variantType, tonality, palettePriorities, paletteFilter, spelling,
-        existingChords.filter(c => c.isProgressionChord), row4Hint)
-        .filter(soundsNew);
+    const allCandidates = generateRow4Candidates({
+        ...options, analysis, progressionChords: existingChords.filter(c => c.isProgressionChord)
+    }).filter(soundsNew);
 
     // Rows 1-3 are already on the grid; a candidate that repeats one of them
     // wastes a pad. A candidate the template's hard filter does not list is
@@ -425,6 +457,13 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     const listed = allCandidates.filter(c => !c.excludedByFilter);
 
     let scoredCandidates = scoreAndSort(listed.filter(c => isNew(c) && !isAvoided(c) && !isCategoryAvoided(c))).filter(keep);
+    const topUpFrom = list => {
+        for (const candidate of list) {
+            if (scoredCandidates.length >= 4) break;
+            if (keep(candidate)) scoredCandidates.push(candidate);
+        }
+        scoredCandidates = scoreAndSort(scoredCandidates);
+    };
 
     // Too few left, because the template avoids what row 4 usually offers and the
     // palette has already spent the borrowed chords on rows 2-3. The chords the
@@ -435,30 +474,7 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     // first, so a row 4 that does not starve is the row 4 it always was.
     if (scoredCandidates.length < 4 && unusedPaletteChords.length > 0) {
         const takenNumerals = new Set([...usedRomanNumerals, ...scoredCandidates.map(c => c.romanNumeral)]);
-        const fill = [];
-        for (const chord of unusedPaletteChords) {
-            const candidate = {
-                root: chord.root ?? chord.scaleDegree,
-                notes: chord.notes,
-                chordType: chord.chordType,
-                chordName: chord.chordName,
-                romanNumeral: chord.romanNumeral,
-                quality: getQualityLabel(chord.chordType),
-                category: 'palette',
-                commonUsage: 0.5, // no data; neither common enough for the point nor a tiebreak
-                priority: chordPriority(chord.chordType, palettePriorities),
-                excludedByFilter: Boolean(paletteFilter) && !paletteFilter.includes(chord.chordType)
-            };
-            if (isAvoided(candidate) || candidate.excludedByFilter) continue;
-            if (takenNumerals.has(candidate.romanNumeral)) continue;
-            takenNumerals.add(candidate.romanNumeral);
-            fill.push(candidate);
-        }
-        for (const candidate of scoreAndSort(fill)) {
-            if (scoredCandidates.length >= 4) break;
-            if (keep(candidate)) scoredCandidates.push(candidate);
-        }
-        scoredCandidates = scoreAndSort(scoredCandidates);
+        topUpFrom(scoreAndSort(leftoverCandidates(unusedPaletteChords, takenNumerals, { palettePriorities, paletteFilter })));
     }
 
     // Still too few. Re-admit until there are four, softest exclusion first: the
@@ -470,7 +486,7 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
     if (scoredCandidates.length < 4) {
         // The categories the template's hint avoids come back right after the
         // types its priorities avoid (spec 10 §3.3)
-        const readmission = [
+        topUpFrom([
             scoreAndSort(listed.filter(c => isNew(c) && isAvoided(c) && !isCategoryAvoided(c))),
             scoreAndSort(listed.filter(c => isNew(c) && isCategoryAvoided(c) && !isAvoided(c))),
             scoreAndSort(listed.filter(c => isNew(c) && isCategoryAvoided(c) && isAvoided(c))),
@@ -479,15 +495,39 @@ export function selectDynamicRow4Chords(existingChords, keyOffset, scaleDegrees,
             scoreAndSort(listed.filter(c => !isNew(c) && !isAvoided(c))),
             scoreAndSort(listed.filter(c => !isNew(c) && isAvoided(c))),
             scoreAndSort(allCandidates.filter(c => c.excludedByFilter && !isNew(c)))
-        ].flat();
-        for (const candidate of readmission) {
-            if (scoredCandidates.length >= 4) break;
-            if (keep(candidate)) scoredCandidates.push(candidate);
-        }
-        scoredCandidates = scoreAndSort(scoredCandidates);
+        ].flat());
     }
 
-    // Take top 4, ensuring some diversity in categories
+    return pickFour(scoredCandidates);
+}
+
+// The palette's leftovers as row-4 candidates, those the template admits and
+// whose numeral is not taken
+function leftoverCandidates(unusedPaletteChords, takenNumerals, { palettePriorities, paletteFilter }) {
+    const candidates = [];
+    for (const chord of unusedPaletteChords) {
+        const priority = chordPriority(chord.chordType, palettePriorities);
+        const excludedByFilter = Boolean(paletteFilter) && !paletteFilter.includes(chord.chordType);
+        if (priority === 1 || excludedByFilter || takenNumerals.has(chord.romanNumeral)) continue;
+        takenNumerals.add(chord.romanNumeral);
+        candidates.push({
+            root: chord.root ?? chord.scaleDegree,
+            notes: chord.notes,
+            chordType: chord.chordType,
+            chordName: chord.chordName,
+            romanNumeral: chord.romanNumeral,
+            quality: getQualityLabel(chord.chordType),
+            category: 'palette',
+            commonUsage: 0.5, // no data; neither common enough for the point nor a tiebreak
+            priority,
+            excludedByFilter
+        });
+    }
+    return candidates;
+}
+
+// The top four, ensuring some diversity in categories
+function pickFour(scoredCandidates) {
     const selected = [];
     const usedCategories = new Set();
 
@@ -671,30 +711,50 @@ export function generateScaleExploration({ key, mode, chordRequirements = [] }) 
         });
     };
 
-    // Suspended colours first in the triad half, extensions first in the
-    // seventh half; each list then falls through to the other's. The further
-    // colours are tried only once those are spent, which only the symmetric
-    // scales and degrees without a seventh reach.
-    const SUSPENDED_COLOURS = ['sus4', 'sus2', 'quartal'];
-    const EXTENDED_COLOURS = ['major6', 'minor6', 'dom7sus4', 'add9', 'minAdd9', 'major9', 'minor9', 'dom9', 'quartal4'];
-    const FURTHER_COLOURS = ['dom7b5', 'aug9', 'aug7', 'augMaj7', 'dom7b9', 'dom7sharp9', 'dom7alt',
-        'major7', 'dom7', 'minor7', 'minMaj7', 'm7b5', 'dim7', 'major', 'minor', 'augmented', 'diminished',
-        'maj6/9', 'add11', 'dom11', 'minor11', 'major13', 'dom13', 'minor13'];
-    const TRIAD_HALF_COLOURS = [...SUSPENDED_COLOURS, ...EXTENDED_COLOURS];
-    const SEVENTH_HALF_COLOURS = [...EXTENDED_COLOURS, ...SUSPENDED_COLOURS];
+    const grid = scaleGrid({ mode, scaleDegrees, keyOffset, harmonyPitchClasses, numeralOf });
+    fillScaleGrid(grid);
+    placeRequestedChords(grid, chordRequirements);
+    grid.plan.forEach(({ degree, type }) => addPad(degree, type));
 
-    const degreeSlots = Math.min(scaleLength, 8);
-    const plan = new Array(16).fill(null);       // pad index -> { degree, type }
+    return {
+        name: mode,
+        titleKey: 'scaleExploration',
+        // Only these two scales are keys: their pads read the template
+        // descriptions, the others' their chord type's (spec 17 D4)
+        tonality: mode === 'Major' || mode === 'Minor' ? mode.toLowerCase() : undefined,
+        pads: pads
+    };
+}
+
+// Suspended colours first in the triad half, extensions first in the
+// seventh half; each list then falls through to the other's. The further
+// colours are tried only once those are spent, which only the symmetric
+// scales and degrees without a seventh reach.
+const SUSPENDED_COLOURS = ['sus4', 'sus2', 'quartal'];
+const EXTENDED_COLOURS = ['major6', 'minor6', 'dom7sus4', 'add9', 'minAdd9', 'major9', 'minor9', 'dom9', 'quartal4'];
+const FURTHER_COLOURS = ['dom7b5', 'aug9', 'aug7', 'augMaj7', 'dom7b9', 'dom7sharp9', 'dom7alt',
+    'major7', 'dom7', 'minor7', 'minMaj7', 'm7b5', 'dim7', 'major', 'minor', 'augmented', 'diminished',
+    'maj6/9', 'add11', 'dom11', 'minor11', 'major13', 'dom13', 'minor13'];
+const TRIAD_HALF_COLOURS = [...SUSPENDED_COLOURS, ...EXTENDED_COLOURS];
+const SEVENTH_HALF_COLOURS = [...EXTENDED_COLOURS, ...SUSPENDED_COLOURS];
+const coloursOf = index => [index < 8 ? TRIAD_HALF_COLOURS : SEVENTH_HALF_COLOURS, FURTHER_COLOURS];
+
+// The sixteen pads of Scale Mode while they are chosen: `plan` holds a
+// { degree, type } per pad, and a chord is new when neither its sound nor its
+// numeral is on the grid yet.
+function scaleGrid({ mode, scaleDegrees, keyOffset, harmonyPitchClasses, numeralOf }) {
+    const plan = new Array(16).fill(null);
     const takenSounds = new Set();
     const takenNumerals = new Set();
-    const soundOf = (degree, type) => pcSignature(buildChord(scaleDegrees[degree], type, keyOffset));
+    const soundOf = ({ degree, type }) => pcSignature(buildChord(scaleDegrees[degree], type, keyOffset));
+    const fits = (pitchClass, type) => chordFitsScale(pitchClass, type, harmonyPitchClasses);
     const isNew = (degree, type) =>
-        chordFitsScale(((scaleDegrees[degree] % 12) + 12) % 12, type, harmonyPitchClasses) &&
+        fits(((scaleDegrees[degree] % 12) + 12) % 12, type) &&
         !takenNumerals.has(numeralOf(degree, type)) &&
-        !takenSounds.has(soundOf(degree, type));
-    const take = (index, degree, type) => {
+        !takenSounds.has(soundOf({ degree, type }));
+    const take = (index, { degree, type }) => {
         plan[index] = { degree, type };
-        takenSounds.add(soundOf(degree, type));
+        takenSounds.add(soundOf({ degree, type }));
         takenNumerals.add(numeralOf(degree, type));
     };
     // First new-sounding chord from the lists, trying the degrees in order and
@@ -708,86 +768,83 @@ export function generateScaleExploration({ key, mode, chordRequirements = [] }) 
         }
         return null;
     };
-    const allDegrees = [...Array(scaleLength).keys()];
+    // What a degree holds in the pad's half of the grid: its triad or seventh
+    const degreeChord = (index, degree) => ({ degree, type: index < 8 ? getScaleTriad(degree, mode) : getScaleSeventh(degree, mode) });
+    return { plan, scaleDegrees, keyOffset, soundOf, fits, isNew, take, findNew, degreeChord };
+}
+
+function fillScaleGrid({ plan, scaleDegrees, isNew, take, findNew, degreeChord }) {
+    const allDegrees = [...scaleDegrees.keys()];
+    const degreeSlots = allDegrees.slice(0, 8);
 
     // 1. Every degree chord whose sound is not on the grid yet, triads first
     const repeats = [];
-    for (let degree = 0; degree < degreeSlots; degree++) {
-        const type = getScaleTriad(degree, mode);
-        if (isNew(degree, type)) take(degree, degree, type); else repeats.push(degree);
-    }
-    for (let degree = 0; degree < degreeSlots; degree++) {
-        const type = getScaleSeventh(degree, mode);
-        if (isNew(degree, type)) take(8 + degree, degree, type); else repeats.push(8 + degree);
+    for (const index of [...degreeSlots, ...degreeSlots.map(degree => 8 + degree)]) {
+        const chord = degreeChord(index, index % 8);
+        if (isNew(chord.degree, chord.type)) take(index, chord); else repeats.push(index);
     }
 
     // 2. A repeated degree chord gives way to another chord, on its own degree
     //    when one fits, otherwise on the first degree that has one
     for (const index of repeats) {
         const degree = index % 8;
-        const colours = index < 8 ? TRIAD_HALF_COLOURS : SEVENTH_HALF_COLOURS;
-        const otherDegrees = allDegrees.filter(other => other !== degree);
-        const found = findNew([degree], [colours, FURTHER_COLOURS]) ||
-            findNew(otherDegrees, [colours, FURTHER_COLOURS]);
-        if (found) take(index, found.degree, found.type);
-        else plan[index] = { degree, type: index < 8 ? getScaleTriad(degree, mode) : getScaleSeventh(degree, mode) };
+        const found = findNew([degree], coloursOf(index)) ||
+            findNew(allDegrees.filter(other => other !== degree), coloursOf(index));
+        if (found) take(index, found);
+        else plan[index] = degreeChord(index, degree);
     }
 
     // 3. The gaps of scales with fewer than 8 degrees: the tonic first, then
     //    every other degree
-    for (let index = 0; index < 16; index++) {
-        if (plan[index]) continue;
-        const colours = index < 8 ? TRIAD_HALF_COLOURS : SEVENTH_HALF_COLOURS;
-        const found = findNew(allDegrees, [colours, FURTHER_COLOURS]);
-        if (found) take(index, found.degree, found.type);
-        else plan[index] = { degree: 0, type: index < 8 ? getScaleTriad(0, mode) : getScaleSeventh(0, mode) };
-    }
+    plan.forEach((filled, index) => {
+        if (filled) return;
+        const found = findNew(allDegrees, coloursOf(index));
+        if (found) take(index, found);
+        else plan[index] = degreeChord(index, 0);
+    });
+}
 
-    // 4. A Chord Matcher chord the scale holds but the grid lacks takes a pad
-    //    (spec 19): a colour pad first, the last one first, then the seventh
-    //    of its own degree, then any other seventh, the last one first. The
-    //    triads on the degrees, pads 1-8, stay, and so does any pad already
-    //    sounding a chord the user asked for. A chord the scale does not hold
-    //    is not placed: Scale Mode only offers the scale's chords.
-    const isDegreeChord = index => {
-        const { degree, type } = plan[index];
-        return index < 8
-            ? degree === index && type === getScaleTriad(degree, mode)
-            : degree === index - 8 && type === getScaleSeventh(degree, mode);
-    };
+// A Chord Matcher chord the scale holds but the grid lacks takes a pad
+// (spec 19): a colour pad first, the last one first, then the seventh
+// of its own degree, then any other seventh, the last one first. The
+// triads on the degrees, pads 1-8, stay, and so does any pad already
+// sounding a chord the user asked for. A chord the scale does not hold
+// is not placed: Scale Mode only offers the scale's chords.
+function placeRequestedChords(grid, chordRequirements) {
+    const { plan, scaleDegrees, keyOffset, soundOf, fits } = grid;
     const requestedSounds = new Set(chordRequirements
         .map(requirement => requiredChord(requirement, keyOffset)?.sound)
         .filter(Boolean));
-    const free = index => !requestedSounds.has(soundOf(plan[index].degree, plan[index].type));
-    const descending = [...Array(16).keys()].reverse();
     for (const requirement of chordRequirements) {
         const wanted = requiredChord(requirement, keyOffset);
         if (!wanted) continue;
         const degree = scaleDegrees.findIndex(semitones => ((semitones % 12) + 12) % 12 === wanted.root);
-        if (degree === -1 || !chordFitsScale(wanted.root, wanted.chordType, harmonyPitchClasses)) continue;
-        if (plan.some(p => soundOf(p.degree, p.type) === wanted.sound)) continue;
-        const index = descending.find(i => free(i) && !isDegreeChord(i)) ??
-            (degree < 8 && free(8 + degree) ? 8 + degree : undefined) ??
-            descending.find(i => i >= 8 && free(i));
-        if (index === undefined) continue;
-        plan[index] = { degree, type: wanted.chordType };
+        if (degree === -1 || !fits(wanted.root, wanted.chordType)) continue;
+        if (plan.some(chord => soundOf(chord) === wanted.sound)) continue;
+        const index = padForRequest(grid, degree, requestedSounds);
+        if (index !== undefined) plan[index] = { degree, type: wanted.chordType };
     }
+}
 
-    plan.forEach(({ degree, type }) => addPad(degree, type));
-
-    return {
-        name: mode,
-        titleKey: 'scaleExploration',
-        // Only these two scales are keys: their pads read the template
-        // descriptions, the others' their chord type's (spec 17 D4)
-        tonality: mode === 'Major' ? 'major' : mode === 'Minor' ? 'minor' : undefined,
-        pads: pads
-    };
+function padForRequest({ plan, soundOf, degreeChord }, degree, requestedSounds) {
+    const free = index => !requestedSounds.has(soundOf(plan[index]));
+    const isDegreeChord = index => plan[index].degree === index % 8 &&
+        plan[index].type === degreeChord(index, index % 8).type;
+    const descending = [...plan.keys()].reverse();
+    const colourPad = descending.find(index => free(index) && !isDegreeChord(index));
+    if (colourPad !== undefined) return colourPad;
+    if (degree < 8 && free(8 + degree)) return 8 + degree;
+    return descending.find(index => index >= 8 && free(index));
 }
 
 // The triads the Jazz style turns into seventh chords, and what they become.
 const JAZZ_SEVENTH = { minor: 'minor7', major: 'major7', diminished: 'm7b5', augmented: 'aug7' };
 
+/**
+ * One style's grid for a template: rows 1-3 hold the progression, then the
+ * palette built around its chords; row 4 is chosen last, from what rows 1-3
+ * leave to say.
+ */
 export function generateVariant(variantType, { key, mode, progression, category = null, chordRequirements = [] }) {
     const keyOffset = getKeyOffset(key);
     // Progression Palette Mode reads every roman numeral against the parallel
@@ -796,8 +853,6 @@ export function generateVariant(variantType, { key, mode, progression, category 
     // over from Scale Mode cannot silently transpose the palette away from the
     // progression it is supposed to extend.
     const scaleDegrees = getScaleDegrees('Major');
-    const pads = [];
-
     // The palette preferences belong to the template as listed under its genre:
     // a value listed under several genres carries different priorities in each
     // (docs/improvements/01-template-identity.md). Without a category, the first
@@ -821,104 +876,14 @@ export function generateVariant(variantType, { key, mode, progression, category 
         degree: rootDegree(spelling, { romanNumeral: pad.romanNumeral })
     });
 
-    let progressionChords = generateProgressionChords(progression, keyOffset, scaleDegrees, mode, spelling);
+    // The Chord Matcher's chords against this key: what the user asked for, and
+    // whether a chord sounds like one of them, from its root (in semitones above
+    // the tonic) and type: voicing and the Pedal style's bass do not change what
+    // was asked for.
+    const isRequested = (root, chordType) => chordRequirements.length > 0 &&
+        matchesChordRequirement(root, chordType, keyOffset, chordRequirements);
 
-    // Store the ORIGINAL progression chords before building palette
-    const originalProgression = [...progressionChords];
-    const originalProgressionLength = progressionChords.length;
-
-    // Convert progression sequence to palette ensuring ALL 16 PADS ARE UNIQUE
-    // Harmonic gradient: Row 1 (pads 1-4, bottom visual row) = foundation with tonic
-    //                    Row 4 (pads 13-16, top visual row) = spicy adventurous chords
-
-    // Extract unique chord degrees
-    const uniqueDegrees = [];
-    const seenDegrees = new Set();
-    progressionChords.forEach(chord => {
-        // Key on the sounding root, not the degree index: ♭VII and VII share a
-        // degree, so keying on the index silently dropped one of them.
-        const rootKey = chord.scaleDegree ?? chord.degree;
-        if (!seenDegrees.has(rootKey)) {
-            seenDegrees.add(rootKey);
-            uniqueDegrees.push({ degree: chord.degree, original: chord });
-        }
-    });
-
-    // Build comprehensive palette with DIFFERENT extensions for each degree.
-    // The progression chords are claimed up front: the palette is appended
-    // after them, so without this the palette re-emitted the progression's own
-    // chords as its cheapest entries and rows 1 and 2 came out identical.
-    const palette = [];
-    const usedRomanNumerals = new Set(progressionChords.map(chord => chord.romanNumeral));
-    // A pad's identity is also its sound: two chords with the same pitch classes
-    // are one chord whatever they are called, and a grid that spends two pads on
-    // one sonority has fifteen. The progression's own chords seed the set, but
-    // they are not checked against each other: a template may repeat a chord on
-    // purpose (I-IV-I-V, the twelve-bar blues), and those pads are the progression.
-    const usedSignatures = new Set(progressionChords.map(chord => pcSignature(chord.notes)));
-
-    // Set false by the top-up pass below when the filter has starved the palette
-    let filterActive = true;
-
-    // Helper to add unique chord
-    const addChord = (degree, type, romanBase, suffix, spice, isChordMatcher = false, rootOverride = null, category = null) => {
-        // Apply palette filter if defined (hard filter - backward compatibility).
-        // A chord the user asked for in the Chord Matcher is not filtered.
-        if (filterActive && paletteFilter && !paletteFilter.includes(type) && !isChordMatcher) {
-            return; // Skip chord types not in the filter
-        }
-
-        // A secondary-dominant numeral carries its slash in the middle
-        // ('V/ii'), so appending the suffix at the end produced 'V/ii7'
-        // instead of the conventional 'V7/ii' - a different string from the
-        // 'V7/ii' generateRow4Candidates() offers for the same chord, so the
-        // two survived as duplicate pads instead of deduplicating.
-        const roman = romanBase.includes('/')
-            ? romanBase.replace('/', suffix + '/')
-            : romanBase + suffix;
-        const scaleDegree = rootOverride === null ? scaleDegrees[degree % scaleDegrees.length] : rootOverride;
-        const notes = buildChord(scaleDegree, type, keyOffset);
-
-        // Both keys must be new: the numeral, and what the chord sounds like.
-        // A Chord Matcher chord was checked against the progression as played
-        // and the other entries before it got here: it may share the written
-        // form of a progression chord the style plays otherwise (spec 19 D3).
-        const signature = pcSignature(notes);
-        if (!isChordMatcher && (usedRomanNumerals.has(roman) || usedSignatures.has(signature))) return; // Skip duplicates
-        usedRomanNumerals.add(roman);
-        usedSignatures.add(signature);
-
-        const priority = chordPriority(type, palettePriorities); // 1=avoided, 2=allowed, 3=preferred
-
-        palette.push({
-            degree,
-            root: scaleDegree,
-            notes,
-            chordType: type,
-            chordName: getChordName(spelling, { romanNumeral: roman, semitones: scaleDegree }, type),
-            romanNumeral: roman,
-            spiceLevel: spice, // 0=foundation, 1=standard, 2=colorful, 3=spicy
-            priority: priority, // 1=avoided, 2=allowed, 3=preferred
-            category, // 'diatonic' or 'borrowed' for the colour chords, else null
-            isChordMatcherChord: isChordMatcher
-        });
-    };
-
-    // Helper to determine spice level based on harmonic function
-    const getSpiceLevelForDegree = (degree) => {
-        // Tonic (I or i) = foundation (0)
-        if (degree === 0) return 0;
-        // Subdominant/Dominant (IV, V) = standard (1)
-        if (degree === 3 || degree === 4) return 1;
-        // Supertonic, Submediant (ii, vi) = standard (1)
-        if (degree === 1 || degree === 5) return 1;
-        // Mediant (iii) = colorful (2)
-        if (degree === 2) return 2;
-        // Leading tone/Subtonic (vii°, ♭VII) = spicy (3)
-        if (degree === 6) return 3;
-        // Default
-        return 1;
-    };
+    const progressionChords = generateProgressionChords(progression, keyOffset, scaleDegrees, mode, spelling);
 
     // The Chord Matcher does not change the progression (spec 19 D3): its pads
     // are played as this style plays them without entered chords. The Jazz
@@ -931,12 +896,222 @@ export function generateVariant(variantType, { key, mode, progression, category 
     const playedSounds = new Set((progressionAsPlayed || [])
         .map(pad => pcSignature(buildChord(degreeSemitones(pad.degree), pad.chordType, keyOffset))));
 
-    // Inject Chord Matcher requirements into palette, before anything else
-    // claims a pad (spec 19). Any of the twelve roots is placed, a chromatic one
-    // under the numeral the catalogue would give it (E♭ in C is ♭III): the
-    // palette is not tied to the major scale, it already offers ♭VII, ♭VI and
-    // ♭III. A chord the progression plays is not added twice; its pad is flagged
-    // below. One it only writes, the Fm a Jazz progression plays as Fm7, is.
+    const palette = createPalette({ progressionChords, scaleDegrees, keyOffset, spelling, paletteFilter, palettePriorities });
+    addRequestedChords(palette, chordRequirements, keyOffset, playedSounds);
+    for (const chord of uniqueRoots(progressionChords)) {
+        addExtensions(palette, chord, variantType);
+        addDeclaredColours(palette, chord, { paletteFilter, palettePriorities });
+    }
+    addKeyChords(palette, tonality);
+    topUpPalette(palette, tonality, progressionChords.length);
+    palette.chords.sort(byPaletteOrder);
+
+    // The Pedal style holds the bass of the progression's first chord under the
+    // whole grid, palette and row 4 included (docs/improvements/11-pedal-voicing-style.md D5)
+    const pedalPitchClass = progressionChords.length ? ((Math.min(...progressionChords[0].notes) % 12) + 12) % 12 : 0;
+
+    // The progression and the palette are voiced apart, each in the style
+    const voicedProgression = voiceInStyle(variantType, progressionChords, pedalPitchClass);
+    const voicedPalette = voiceInStyle(variantType, palette.chords, pedalPitchClass);
+    const { rows, unused } = fillRows([...voicedProgression, ...voicedPalette], progressionChords.length);
+
+    const pads = [];
+    let progressionPadCount = 0;
+    rows.forEach((rowPads, row) => rowPads.forEach(({ sourceChord, isProgressionChord }, col) => {
+        const position = { id: row * 4 + col + 1, row: row + 1, col: col + 1 };
+        const asPlayed = isProgressionChord ? progressionAsPlayed?.[progressionPadCount] : undefined;
+        if (isProgressionChord) progressionPadCount++;
+        if (asPlayed) {
+            // The progression pad exactly as without the Chord Matcher, its
+            // numeral claimed as the style claimed it there; flagged when it
+            // sounds an entered chord
+            palette.renameNumeral(sourceChord.romanNumeral, asPlayed.romanNumeral);
+            pads.push({
+                ...asPlayed,
+                ...position,
+                isChordMatcherChord: isRequested(degreeSemitones(asPlayed.degree), asPlayed.chordType)
+            });
+            return;
+        }
+        // A pad the user asked for keeps its quality: no Jazz seventh.
+        // Progression pads were settled above.
+        const root = sourceChord.root ?? sourceChord.scaleDegree ?? scaleDegrees[sourceChord.degree % scaleDegrees.length];
+        const asked = isRequested(root, sourceChord.chordType);
+        const upgraded = variantType === 'Jazz' && row > 0 && !asked
+            ? jazzSeventh(sourceChord, { palette, scaleDegrees, keyOffset, spelling, isRequested })
+            : null;
+        const { chordName, romanNumeral, notes, chordType } = upgraded || sourceChord;
+        pads.push(spelled({
+            ...position,
+            chordName,
+            romanNumeral,
+            notes,
+            chordType,
+            quality: getQualityLabel(chordType),
+            isProgressionChord,
+            isChordMatcherChord: asked
+        }));
+    }));
+
+    // Chord Matcher chords that rows 1-3 had no room for take row 4 first, as
+    // voiced with the palette (spec 19); row 4's own choice fills the rest,
+    // knowing they are on the grid
+    const waiting = unused.filter(chord => chord.isChordMatcherChord).slice(0, 4).map(chord => spelled({
+        chordName: chord.chordName,
+        romanNumeral: chord.romanNumeral,
+        notes: chord.notes,
+        chordType: chord.chordType,
+        quality: getQualityLabel(chord.chordType)
+    }));
+
+    // Dynamically generate row 4 based on analysis of rows 1-3
+    const computed = waiting.length === 4 ? [] : selectDynamicRow4Chords([...pads, ...waiting], {
+        keyOffset, scaleDegrees, variantType, tonality, palettePriorities, paletteFilter, spelling,
+        unusedPaletteChords: unused.filter(chord => !chord.isChordMatcherChord),
+        row4Hint: template?.row4 || null
+    }).slice(0, 4 - waiting.length);
+
+    // Fallback if not enough candidates (shouldn't happen)
+    while (waiting.length + computed.length < 4) {
+        computed.push({
+            chordName: getChordName(spelling, { romanNumeral: 'I' }, 'major'),
+            romanNumeral: 'I',
+            notes: buildChord(scaleDegrees[0], 'major', keyOffset),
+            chordType: 'major',
+            quality: 'Major'
+        });
+    }
+
+    // Row 4 is chosen after the palette is voiced, and the other styles leave it
+    // in root position; the Pedal style holds its pedal under row 4 as well. The
+    // Chord Matcher's chords were voiced with the palette, pedal included.
+    const row4 = [...waiting, ...(variantType === 'Pedal' ? applyPedalVoicing(computed, pedalPitchClass) : computed)];
+    row4.forEach((chord, i) => pads.push(spelled({
+        id: 13 + i,
+        chordName: chord.chordName,
+        romanNumeral: chord.romanNumeral,
+        notes: chord.notes,
+        chordType: chord.chordType,
+        quality: chord.quality,
+        row: 4,
+        col: i + 1,
+        isProgressionChord: false,
+        isChordMatcherChord: i < waiting.length || isRequested(degreeSemitones(rootDegree(spelling, { romanNumeral: chord.romanNumeral })), chord.chordType)
+    })));
+
+    return {
+        name: variantType,
+        // The tonality the grid was built in, for the tooltips and the analysis
+        // line of the app (spec 07 §3.4, §3.5)
+        tonality,
+        pads
+    };
+}
+
+// The progression's chords, one per root
+function uniqueRoots(progressionChords) {
+    const seen = new Set();
+    return progressionChords.filter(chord => {
+        // Key on the sounding root, not the degree index: ♭VII and VII share a
+        // degree, so keying on the index silently dropped one of them.
+        const root = chord.scaleDegree ?? chord.degree;
+        if (seen.has(root)) return false;
+        seen.add(root);
+        return true;
+    });
+}
+
+// Convert progression sequence to palette ensuring ALL 16 PADS ARE UNIQUE
+// Harmonic gradient: Row 1 (pads 1-4, bottom visual row) = foundation with tonic
+//                    Row 4 (pads 13-16, top visual row) = spicy adventurous chords
+//
+// Build comprehensive palette with DIFFERENT extensions for each degree.
+// The progression chords are claimed up front: the palette is appended
+// after them, so without this the palette re-emitted the progression's own
+// chords as its cheapest entries and rows 1 and 2 came out identical.
+function createPalette({ progressionChords, scaleDegrees, keyOffset, spelling, paletteFilter, palettePriorities }) {
+    const chords = [];
+    const usedRomanNumerals = new Set(progressionChords.map(chord => chord.romanNumeral));
+    // A pad's identity is also its sound: two chords with the same pitch classes
+    // are one chord whatever they are called, and a grid that spends two pads on
+    // one sonority has fifteen. The progression's own chords seed the set, but
+    // they are not checked against each other: a template may repeat a chord on
+    // purpose (I-IV-I-V, the twelve-bar blues), and those pads are the progression.
+    const usedSignatures = new Set(progressionChords.map(chord => pcSignature(chord.notes)));
+
+    /**
+     * Add a chord, unless the template's filter excludes it or the grid has it.
+     * @param {number} degree - Its degree in the scale, from 0
+     * @param {string} type - Chord type key
+     * @param {string} romanBase - Its numeral, without the suffix
+     * @param {Object} options
+     * @param {string} [options.suffix=''] - The numeral's suffix
+     * @param {number} options.spice - 0=foundation, 1=standard, 2=colorful, 3=spicy
+     * @param {boolean} [options.isChordMatcher=false] - Asked for by the user
+     * @param {number|null} [options.root=null] - Semitones above the tonic, for a root off the degree
+     * @param {string|null} [options.category=null] - 'diatonic' or 'borrowed' for the colour chords
+     * @param {boolean} [options.filtered=true] - Whether the template's filter applies
+     */
+    const addChord = (degree, type, romanBase, { suffix = '', spice, isChordMatcher = false, root = null, category = null, filtered = true }) => {
+        // Apply palette filter if defined (hard filter - backward compatibility).
+        // A chord the user asked for in the Chord Matcher is not filtered.
+        if (filtered && paletteFilter && !paletteFilter.includes(type) && !isChordMatcher) return;
+
+        // A secondary-dominant numeral carries its slash in the middle
+        // ('V/ii'), so appending the suffix at the end produced 'V/ii7'
+        // instead of the conventional 'V7/ii' - a different string from the
+        // 'V7/ii' generateRow4Candidates() offers for the same chord, so the
+        // two survived as duplicate pads instead of deduplicating.
+        const roman = romanBase.includes('/')
+            ? romanBase.replace('/', suffix + '/')
+            : romanBase + suffix;
+        const scaleDegree = root === null ? scaleDegrees[degree % scaleDegrees.length] : root;
+        const notes = buildChord(scaleDegree, type, keyOffset);
+
+        // Both keys must be new: the numeral, and what the chord sounds like.
+        // A Chord Matcher chord was checked against the progression as played
+        // and the other entries before it got here: it may share the written
+        // form of a progression chord the style plays otherwise (spec 19 D3).
+        const signature = pcSignature(notes);
+        if (!isChordMatcher && (usedRomanNumerals.has(roman) || usedSignatures.has(signature))) return; // Skip duplicates
+        usedRomanNumerals.add(roman);
+        usedSignatures.add(signature);
+
+        chords.push({
+            degree,
+            root: scaleDegree,
+            notes,
+            chordType: type,
+            chordName: getChordName(spelling, { romanNumeral: roman, semitones: scaleDegree }, type),
+            romanNumeral: roman,
+            spiceLevel: spice,
+            priority: chordPriority(type, palettePriorities), // 1=avoided, 2=allowed, 3=preferred
+            category,
+            isChordMatcherChord: isChordMatcher
+        });
+    };
+
+    // A pad may take another numeral than its chord had in the palette
+    const renameNumeral = (from, to) => {
+        if (from === to) return;
+        usedRomanNumerals.delete(from);
+        usedRomanNumerals.add(to);
+    };
+
+    return { chords, addChord, renameNumeral, hasNumeral: roman => usedRomanNumerals.has(roman), scaleDegrees };
+}
+
+// Spice by harmonic function: the tonic is the foundation, the subdominants and
+// dominants standard, the mediant colourful, the leading tone or subtonic spicy
+const DEGREE_SPICE = [0, 1, 2, 1, 1, 1, 3];
+
+// Inject Chord Matcher requirements into palette, before anything else
+// claims a pad (spec 19). Any of the twelve roots is placed, a chromatic one
+// under the numeral the catalogue would give it (E♭ in C is ♭III): the
+// palette is not tied to the major scale, it already offers ♭VII, ♭VI and
+// ♭III. A chord the progression plays is not added twice; its pad is flagged
+// below. One it only writes, the Fm a Jazz progression plays as Fm7, is.
+function addRequestedChords(palette, chordRequirements, keyOffset, playedSounds) {
     const enteredSounds = new Set();
     chordRequirements.forEach(req => {
         const wanted = requiredChord(req, keyOffset);
@@ -945,74 +1120,71 @@ export function generateVariant(variantType, { key, mode, progression, category 
         const degree = CHROMATIC_DEGREES[wanted.root];
         // The roman numeral already carries the quality (viiø7, i(maj7)...),
         // so no extra suffix
-        addChord(
-            degree.step - 1,
-            wanted.chordType,
-            scaleModeNumeral(degree, wanted.chordType),
-            '',
-            degree.alteration === 0 ? getSpiceLevelForDegree(degree.step - 1) : 3,
-            true,
-            wanted.root
-        );
-    });
-    // Whether a chord sounds like one the user asked for, from its root (in
-    // semitones above the tonic) and type: voicing and the Pedal style's bass
-    // do not change what was asked for.
-    const isRequested = (root, chordType) => chordRequirements.length > 0 &&
-        matchesChordRequirement(root, chordType, keyOffset, chordRequirements);
-    const rootOf = chord => chord.root ?? chord.scaleDegree ?? scaleDegrees[chord.degree % scaleDegrees.length];
-
-    // Generate extensions for each unique degree
-    uniqueDegrees.forEach(({ degree, original }) => {
-        const romanBase = original.romanNumeral.replaceAll(/7|M7|m7|°/g, '');
-        const baseType = original.chordType;
-        const baseFamily = getChordFamily(baseType);
-        // Rebuild extensions on the chord's own root. Indexing back into
-        // scaleDegrees discarded any ♭ or ♯, so a ♭VII in the progression grew
-        // its extensions on the natural VII while keeping the flat in its label.
-        const rootPc = original.scaleDegree ?? null;
-
-        if (baseFamily === 'major') {
-            // Major/dominant chords: generate varied extensions
-            addChord(degree, 'major', romanBase, '', degree === 0 ? 0 : 1, false, rootPc);
-            addChord(degree, 'dom7', romanBase, '7', 1, false, rootPc);
-            addChord(degree, 'major7', romanBase, 'M7', 2, false, rootPc);
-            if (variantType === 'Jazz' || variantType === 'Experimental') {
-                addChord(degree, 'dom9', romanBase, '9', 2, false, rootPc);
-            }
-        } else if (baseFamily === 'minor') {
-            // Minor chords
-            addChord(degree, 'minor', romanBase, '', 1, false, rootPc);
-            addChord(degree, 'minor7', romanBase, '7', 1, false, rootPc);
-            if (variantType === 'Jazz') {
-                addChord(degree, 'minor9', romanBase, '9', 2, false, rootPc);
-            }
-        } else {
-            // Diminished, augmented, suspended. The suffix has to be restored:
-            // romanBase has had the ° stripped off it, so passing '' relabelled
-            // a diminished chord as a plain numeral and let the palette re-add
-            // the chord the progression already had.
-            addChord(degree, baseType, romanBase, getRomanSuffix(baseType), 1, false, rootPc);
-        }
-
-        // Offer the colours this genre actually asks for. Without this the
-        // palette only ever emitted plain triads and 7ths, so the dom9 / sus4 /
-        // quartal / m7b5 preferences declared by the progression templates had
-        // no way to reach a pad. Only chords built on the same triad as the
-        // degree are offered (plus suspensions, which fit either).
-        // A template that declares only a paletteFilter names its colours there.
-        const declaredTypes = [
-            ...(palettePriorities?.preferred || []),
-            ...(palettePriorities?.allowed || []),
-            ...(paletteFilter || [])
-        ];
-        declaredTypes.forEach(type => {
-            const family = getChordFamily(type);
-            if (family !== baseFamily && family !== 'suspended') return;
-            addChord(degree, type, romanBase, getRomanSuffix(type), getChordComplexity(type), false, rootPc);
+        palette.addChord(degree.step - 1, wanted.chordType, scaleModeNumeral(degree, wanted.chordType), {
+            spice: degree.alteration === 0 ? DEGREE_SPICE[degree.step - 1] : 3,
+            isChordMatcher: true,
+            root: wanted.root
         });
     });
+}
 
+// The numeral a progression chord's extensions are built on, and its own root.
+// Indexing back into scaleDegrees discarded any ♭ or ♯, so a ♭VII in the
+// progression grew its extensions on the natural VII while keeping the flat in
+// its label.
+const extensionBase = chord => ({
+    romanBase: chord.romanNumeral.replaceAll(/7|M7|m7|°/g, ''),
+    root: chord.scaleDegree ?? null
+});
+
+// Different extensions of a progression chord
+function addExtensions({ addChord }, chord, variantType) {
+    const { degree, chordType } = chord;
+    const { romanBase, root } = extensionBase(chord);
+    const family = getChordFamily(chordType);
+    if (family === 'major') {
+        // Major/dominant chords: generate varied extensions
+        addChord(degree, 'major', romanBase, { spice: degree === 0 ? 0 : 1, root });
+        addChord(degree, 'dom7', romanBase, { suffix: '7', spice: 1, root });
+        addChord(degree, 'major7', romanBase, { suffix: 'M7', spice: 2, root });
+        if (variantType === 'Jazz' || variantType === 'Experimental') {
+            addChord(degree, 'dom9', romanBase, { suffix: '9', spice: 2, root });
+        }
+    } else if (family === 'minor') {
+        addChord(degree, 'minor', romanBase, { spice: 1, root });
+        addChord(degree, 'minor7', romanBase, { suffix: '7', spice: 1, root });
+        if (variantType === 'Jazz') addChord(degree, 'minor9', romanBase, { suffix: '9', spice: 2, root });
+    } else {
+        // Diminished, augmented, suspended. The suffix has to be restored:
+        // romanBase has had the ° stripped off it, so passing '' relabelled
+        // a diminished chord as a plain numeral and let the palette re-add
+        // the chord the progression already had.
+        addChord(degree, chordType, romanBase, { suffix: getRomanSuffix(chordType), spice: 1, root });
+    }
+}
+
+// Offer the colours this genre actually asks for. Without this the
+// palette only ever emitted plain triads and 7ths, so the dom9 / sus4 /
+// quartal / m7b5 preferences declared by the progression templates had
+// no way to reach a pad. Only chords built on the same triad as the
+// degree are offered (plus suspensions, which fit either).
+// A template that declares only a paletteFilter names its colours there.
+function addDeclaredColours({ addChord }, chord, { paletteFilter, palettePriorities }) {
+    const { romanBase, root } = extensionBase(chord);
+    const baseFamily = getChordFamily(chord.chordType);
+    const declaredTypes = [
+        ...(palettePriorities?.preferred || []),
+        ...(palettePriorities?.allowed || []),
+        ...(paletteFilter || [])
+    ];
+    declaredTypes.forEach(type => {
+        const family = getChordFamily(type);
+        if (family !== baseFamily && family !== 'suspended') return;
+        addChord(chord.degree, type, romanBase, { suffix: getRomanSuffix(type), spice: getChordComplexity(type), root });
+    });
+}
+
+function addKeyChords({ addChord, scaleDegrees }, tonality) {
     // Add complementary chords (foundation and spicy). They are the key's own
     // supertonic and dominant or submediant: in a major key ii and vi, in a minor
     // key the natural minor's iiø7, ii°, v and v7. The major key's ii and vi, B
@@ -1023,7 +1195,7 @@ export function generateVariant(variantType, { key, mode, progression, category 
         ? [[1, 'm7b5', 2], [1, 'diminished', 2], [4, 'minor', 1], [4, 'minor7', 1]]
         : [[1, 'minor7', 0], [1, 'minor', 1], [5, 'minor', 1], [5, 'minor7', 1]];
     for (const [degree, type, spice] of complements) {
-        if (degree < scaleDegrees.length) addChord(degree, type, getRomanNumeralForChord(degree, type), '', spice);
+        if (degree < scaleDegrees.length) addChord(degree, type, getRomanNumeralForChord(degree, type), { spice });
     }
 
     // The colour chords of the other mode. In a major key ♭VII, ♭VI, ♭III and iv
@@ -1039,329 +1211,133 @@ export function generateVariant(variantType, { key, mode, progression, category 
     const colourChords = tonality === 'minor'
         ? [[10, 6, '♭VII', 'major', 1], [8, 5, '♭VI', 'major', 1], [3, 2, '♭III', 'major', 1], [5, 3, 'iv', 'minor', 1]]
         : [[10, 6, '♭VII', 'major', 2], [8, 5, '♭VI', 'major', 3], [3, 2, '♭III', 'major', 3], [5, 3, 'iv', 'minor', 2]];
-    const colourCategory = tonality === 'minor' ? 'diatonic' : 'borrowed';
+    const category = tonality === 'minor' ? 'diatonic' : 'borrowed';
     for (const [semitones, degree, roman, type, spice] of colourChords) {
-        addChord(degree, type, roman, '', spice, false, (scaleDegrees[0] + semitones) % 12, colourCategory);
+        addChord(degree, type, roman, { spice, root: (scaleDegrees[0] + semitones) % 12, category });
     }
+}
 
-    // A narrow paletteFilter can leave fewer chords than the grid needs. The MPC
-    // layout is always 4x4, and a short grid exports a .progression file with
-    // fewer than 16 chords, so top up with diatonic chords ignoring the filter.
-    // These land last: they are all priority 2 or lower and spicier than the
-    // filtered chords that earned their place.
-    const PADS_BEFORE_DYNAMIC_ROW = 12;
-    if (originalProgressionLength + palette.length < PADS_BEFORE_DYNAMIC_ROW) {
-        filterActive = false;
-        // The key's own chords, so a minor template is topped up from the minor
-        // key (spec 07 §3.2). The spec's ten mostly repeat the colour chords and
-        // complements already offered, so a template whose filter keeps few of
-        // those ran dry and its grid came out short: Hip-Hop/Trap i—♭VII—iv and
-        // Italo-Disco/House i—iv got fourteen pads. The natural minor's three
-        // other diatonic sevenths follow them, used only when the ten are spent
-        // (spec 07 §8). [degree, chord type, roman numeral, semitones above the
-        // tonic for a root off the major scale]
-        const topUp = tonality === 'minor'
-            ? [
-                [0, 'minor', 'i'], [0, 'minor7', 'i7'], [1, 'm7b5', 'iiø7'], [2, 'major', '♭III', 3],
-                [3, 'minor', 'iv'], [3, 'minor7', 'iv7'], [4, 'minor', 'v'], [4, 'minor7', 'v7'],
-                [5, 'major', '♭VI', 8], [6, 'major', '♭VII', 10],
-                [2, 'major7', '♭IIIM7', 3], [5, 'major7', '♭VIM7', 8], [6, 'dom7', '♭VII7', 10]
-            ]
-            : [
-                [0, 'major'], [0, 'major7'], [1, 'minor'], [1, 'minor7'],
-                [2, 'minor'], [2, 'minor7'], [3, 'major'], [3, 'major7'],
-                [4, 'major'], [4, 'dom7'], [5, 'minor'], [5, 'minor7']
-            ].map(([degree, type]) => [degree, type,
-                getRomanNumeralForChord(degree, type === 'major7' ? 'major' : type === 'minor7' ? 'minor' : type) + getRomanSuffix(type)]);
-        for (const [degree, type, roman, semitones] of topUp) {
-            if (originalProgressionLength + palette.length >= PADS_BEFORE_DYNAMIC_ROW) break;
-            if (degree >= scaleDegrees.length) continue;
-            addChord(degree, type, roman, '', 3, false, semitones === undefined ? null : (scaleDegrees[0] + semitones) % 12);
-        }
-        filterActive = true;
+const PADS_BEFORE_DYNAMIC_ROW = 12;
+
+// The key's own chords, so a minor template is topped up from the minor
+// key (spec 07 §3.2). The spec's ten mostly repeat the colour chords and
+// complements already offered, so a template whose filter keeps few of
+// those ran dry and its grid came out short: Hip-Hop/Trap i—♭VII—iv and
+// Italo-Disco/House i—iv got fourteen pads. The natural minor's three
+// other diatonic sevenths follow them, used only when the ten are spent
+// (spec 07 §8). [degree, chord type, roman numeral, semitones above the
+// tonic for a root off the major scale]
+const TOP_UP = {
+    minor: [
+        [0, 'minor', 'i'], [0, 'minor7', 'i7'], [1, 'm7b5', 'iiø7'], [2, 'major', '♭III', 3],
+        [3, 'minor', 'iv'], [3, 'minor7', 'iv7'], [4, 'minor', 'v'], [4, 'minor7', 'v7'],
+        [5, 'major', '♭VI', 8], [6, 'major', '♭VII', 10],
+        [2, 'major7', '♭IIIM7', 3], [5, 'major7', '♭VIM7', 8], [6, 'dom7', '♭VII7', 10]
+    ],
+    major: [
+        [0, 'major', 'I'], [0, 'major7', 'IM7'], [1, 'minor', 'ii'], [1, 'minor7', 'ii7'],
+        [2, 'minor', 'iii'], [2, 'minor7', 'iii7'], [3, 'major', 'IV'], [3, 'major7', 'IVM7'],
+        [4, 'major', 'V'], [4, 'dom7', 'V7'], [5, 'minor', 'vi'], [5, 'minor7', 'vi7']
+    ]
+};
+
+// A narrow paletteFilter can leave fewer chords than the grid needs. The MPC
+// layout is always 4x4, and a short grid exports a .progression file with
+// fewer than 16 chords, so top up with diatonic chords ignoring the filter.
+// These land last: they are all priority 2 or lower and spicier than the
+// filtered chords that earned their place.
+function topUpPalette({ chords, addChord, scaleDegrees }, tonality, progressionLength) {
+    for (const [degree, type, roman, semitones] of TOP_UP[tonality]) {
+        if (progressionLength + chords.length >= PADS_BEFORE_DYNAMIC_ROW) return;
+        if (degree >= scaleDegrees.length) continue;
+        const root = semitones === undefined ? null : (scaleDegrees[0] + semitones) % 12;
+        addChord(degree, type, roman, { spice: 3, root, filtered: false });
     }
+}
 
-    // Sort by spice level (foundation first, spicy last)
-    // Sort palette by priority (preferred first), then by spice level within same priority
-    // Priority: 3=preferred, 2=allowed, 1=avoided
-    // Spice: 0=foundation, 1=standard, 2=colorful, 3=spicy
-    palette.sort((a, b) => {
-        // The Chord Matcher's chords first, in the order they were entered:
-        // the user asked for them, so they outrank the genre's preferences
-        if (a.isChordMatcherChord || b.isChordMatcherChord) {
-            return Number(b.isChordMatcherChord) - Number(a.isChordMatcherChord);
+// The palette's order: the Chord Matcher's chords first, in the order they were
+// entered, since the user asked for them; then by the template's priority, 3
+// (preferred) to 1 (avoided); then foundation chords before spicy ones
+function byPaletteOrder(a, b) {
+    if (a.isChordMatcherChord || b.isChordMatcherChord) {
+        return Number(b.isChordMatcherChord) - Number(a.isChordMatcherChord);
+    }
+    return b.priority - a.priority || a.spiceLevel - b.spiceLevel;
+}
+
+function voiceInStyle(variantType, chords, pedalPitchClass) {
+    switch (variantType) {
+        case 'Smooth': return optimizeSmoothVoiceLeading(chords);
+        case 'Classic': return optimizeVoiceLeading(chords);
+        case 'Jazz': return optimizeVoiceLeading(applyVoicingStyle(chords, 'close'));
+        case 'Modal': return applyVoicingStyle(chords, 'open');
+        case 'Experimental': return applyVoicingStyle(chords, 'spread');
+        case 'Pedal': return applyPedalVoicing(chords, pedalPitchClass);
+        default: return chords;
+    }
+}
+
+// Rows 1-3 from the queue of the progression, then the palette: twelve chords
+// dealt in rows of four, a progression that repeats a chord (I-I-IV-I) collapsed
+// within its row, and each row refilled from the rest of the queue, whose chords
+// are not the progression's. Palette numerals are unique, except an entered
+// chord written like the progression chord before it, which the style plays
+// otherwise and which stays (spec 19 D3).
+function fillRows(queue, progressionLength) {
+    const dealt = queue.slice(0, PADS_BEFORE_DYNAMIC_ROW)
+        .map((sourceChord, i) => ({ sourceChord, isProgressionChord: i < progressionLength }));
+    let next = dealt.length;
+    const rows = [0, 4, 8].map(start => {
+        const row = [];
+        for (const pad of dealt.slice(start, start + 4)) {
+            const previous = row.at(-1);
+            const repeats = previous?.isProgressionChord && pad.isProgressionChord &&
+                previous.sourceChord.romanNumeral === pad.sourceChord.romanNumeral;
+            if (!repeats) row.push(pad);
         }
-        // Higher priority first (3 > 2 > 1)
-        if (b.priority !== a.priority) {
-            return b.priority - a.priority;
-        }
-        // Within same priority, lower spice first (foundation before spicy)
-        return a.spiceLevel - b.spiceLevel;
+        while (row.length < 4 && next < queue.length) row.push({ sourceChord: queue[next++], isProgressionChord: false });
+        return row;
     });
+    return { rows, unused: queue.slice(next) };
+}
 
-    // The Pedal style holds the bass of the progression's first chord under the
-    // whole grid, palette and row 4 included (docs/improvements/11-pedal-voicing-style.md D5)
-    const pedalPitchClass = originalProgression.length ? ((Math.min(...originalProgression[0].notes) % 12) + 12) % 12 : 0;
-
-    // Apply variant-specific voicing styles to ORIGINAL PROGRESSION
-    let voicedProgression = [...originalProgression];
-    switch (variantType) {
-        case 'Smooth':
-            voicedProgression = optimizeSmoothVoiceLeading(voicedProgression);
-            break;
-        case 'Classic':
-            voicedProgression = optimizeVoiceLeading(voicedProgression);
-            break;
-        case 'Jazz':
-            voicedProgression = applyVoicingStyle(voicedProgression, 'close');
-            voicedProgression = optimizeVoiceLeading(voicedProgression);
-            break;
-        case 'Modal':
-            voicedProgression = applyVoicingStyle(voicedProgression, 'open');
-            break;
-        case 'Experimental':
-            voicedProgression = applyVoicingStyle(voicedProgression, 'spread');
-            break;
-        case 'Pedal':
-            voicedProgression = applyPedalVoicing(voicedProgression, pedalPitchClass);
-            break;
-    }
-
-    // Apply same voicing to palette (for pads beyond progression)
-    let voicedPalette = palette;
-    switch (variantType) {
-        case 'Smooth':
-            voicedPalette = optimizeSmoothVoiceLeading(voicedPalette);
-            break;
-        case 'Classic':
-            voicedPalette = optimizeVoiceLeading(voicedPalette);
-            break;
-        case 'Jazz':
-            voicedPalette = applyVoicingStyle(voicedPalette, 'close');
-            voicedPalette = optimizeVoiceLeading(voicedPalette);
-            break;
-        case 'Modal':
-            voicedPalette = applyVoicingStyle(voicedPalette, 'open');
-            break;
-        case 'Experimental':
-            voicedPalette = applyVoicingStyle(voicedPalette, 'spread');
-            break;
-        case 'Pedal':
-            voicedPalette = applyPedalVoicing(voicedPalette, pedalPitchClass);
-            break;
-    }
-
-    // Build complete chord queue: progression + palette
-    const allChords = [...voicedProgression, ...voicedPalette];
-    let chordQueueIndex = 0;
-
-    // Helper: Get next chord from queue
-    const getNextChord = () => {
-        if (chordQueueIndex < allChords.length) {
-            return allChords[chordQueueIndex++];
-        }
-        return null;
-    };
-
-    // Fill first 12 pads (rows 1-3) and collapse contiguous duplicates per row
-    const rows1to3 = [];
-    const initialPads = []; // Temporary storage before deduplication
-
-    // First pass: fill all 12 slots
-    for (let i = 0; i < 12; i++) {
-        const sourceChord = getNextChord();
-        if (!sourceChord) break;
-
-        initialPads.push({
-            sourceChord,
-            isProgressionChord: i < originalProgressionLength
-        });
-    }
-
-    // Second pass: collapse contiguous duplicates per row and refill
-    let progressionPadCount = 0;
-    for (let row = 0; row < 3; row++) {
-        const rowStart = row * 4;
-        const rowEnd = rowStart + 4;
-        const rowPads = [];
-
-        // Collapse duplicates in this row
-        for (let i = rowStart; i < rowEnd && i < initialPads.length; i++) {
-            const current = initialPads[i];
-            const previous = rowPads.length > 0 ? rowPads[rowPads.length - 1] : null;
-
-            // Skip if same chord as previous in this row: a progression that
-            // repeats a chord (I-I-IV-I). Palette numerals are unique, except an
-            // entered chord written like the progression chord before it, which
-            // the style plays otherwise and which stays (spec 19 D3).
-            if (previous?.isProgressionChord && current.isProgressionChord &&
-                previous.sourceChord.romanNumeral === current.sourceChord.romanNumeral) {
-                continue; // Skip duplicate
-            }
-
-            rowPads.push(current);
-        }
-
-        // Refill row to 4 pads with next available chords
-        while (rowPads.length < 4) {
-            const nextChord = getNextChord();
-            if (!nextChord) break;
-
-            rowPads.push({
-                sourceChord: nextChord,
-                isProgressionChord: false // Refilled slots are not progression chords
-            });
-        }
-
-        // Convert to final pad format
-        rowPads.forEach((padData, colIndex) => {
-            const paletteChord = padData.sourceChord;
-            const asPlayed = padData.isProgressionChord ? progressionAsPlayed?.[progressionPadCount] : undefined;
-            if (padData.isProgressionChord) progressionPadCount++;
-            if (asPlayed) {
-                // The progression pad exactly as without the Chord Matcher, its
-                // numeral claimed as the style claimed it there; flagged when it
-                // sounds an entered chord
-                if (asPlayed.romanNumeral !== paletteChord.romanNumeral) {
-                    usedRomanNumerals.delete(paletteChord.romanNumeral);
-                    usedRomanNumerals.add(asPlayed.romanNumeral);
-                }
-                const pad = {
-                    ...asPlayed,
-                    id: rowStart + colIndex + 1,
-                    row: row + 1,
-                    col: colIndex + 1,
-                    isChordMatcherChord: isRequested(degreeSemitones(asPlayed.degree), asPlayed.chordType)
-                };
-                pads.push(pad);
-                rows1to3.push(pad);
-                return;
-            }
-            let notes = paletteChord.notes;
-            let chordName = paletteChord.chordName;
-            let romanNumeral = paletteChord.romanNumeral;
-            let chordType = paletteChord.chordType;
-            const isProgressionChord = padData.isProgressionChord;
-            // A pad the user asked for keeps its quality: no Jazz seventh.
-            // Progression pads were settled above.
-            const asked = isRequested(rootOf(paletteChord), chordType);
-
-            const padIndex = rowStart + colIndex;
-
-            // Enhance chords based on variant type
-            if (variantType === 'Jazz' && padIndex >= 4 && JAZZ_SEVENTH[chordType] && !asked) {
-                // Add 7ths to chords in Jazz variant: triads become 7th chords.
-                // Only the four triads of JAZZ_SEVENTH are upgraded; every other
-                // pad is left exactly as the palette built it. A dom9 or a sus4
-                // used to pass a "has no 7 in its name" guard, be upgraded to
-                // itself and have its own suffix appended a second time: i99,
-                // Isus4sus4, Iadd9add9.
-                //
-                // Build on the root the chord was actually made from - indexing
-                // back into scaleDegrees turned a ♭VII pad into a maj7 on the
-                // natural VII while it kept its flat label.
-                const scaleDegree = paletteChord.root ?? scaleDegrees[paletteChord.degree % scaleDegrees.length];
-                const upgraded = JAZZ_SEVENTH[chordType];
-                // The numeral has to follow the chord, and the upgrade must not
-                // recreate a chord the palette already carries. The new suffix
-                // replaces the old one, and goes before the slash on an applied
-                // chord ('V/ii' -> 'V7/ii'): appending it at the end produced
-                // 'V/iiM7', a different string from the 'VM7/ii' the same upgrade
-                // produces elsewhere for the identical chord, and a diminished
-                // 'vii°' became 'vii°ø7' where it is 'viiø7'.
-                const slash = romanNumeral.indexOf('/');
-                const head = slash === -1 ? romanNumeral : romanNumeral.slice(0, slash);
-                const tail = slash === -1 ? '' : romanNumeral.slice(slash);
-                const oldSuffix = getRomanSuffix(chordType);
-                const stem = oldSuffix && head.endsWith(oldSuffix) ? head.slice(0, -oldSuffix.length) : head;
-                const upgradedRoman = stem + getRomanSuffix(upgraded) + tail;
-                // Nor may a palette pad recreate the sound of a chord the user
-                // asked for, which has its own pad: ii7 is the F6 asked for in C
-                // (spec 19)
-                if (!usedRomanNumerals.has(upgradedRoman) && !isRequested(scaleDegree, upgraded)) {
-                    usedRomanNumerals.delete(romanNumeral);
-                    usedRomanNumerals.add(upgradedRoman);
-                    chordType = upgraded;
-                    romanNumeral = upgradedRoman;
-                    notes = buildChord(scaleDegree, chordType, keyOffset);
-                    chordName = getChordName(spelling, { romanNumeral, semitones: scaleDegree }, chordType);
-                }
-            }
-
-            const pad = spelled({
-                id: padIndex + 1,
-                chordName,
-                romanNumeral,
-                notes,
-                chordType,
-                quality: getQualityLabel(chordType),
-                row: row + 1,
-                col: colIndex + 1,
-                isProgressionChord,
-                isChordMatcherChord: asked
-            });
-
-            pads.push(pad);
-            rows1to3.push(pad);
-        });
-    }
-
-    // Chord Matcher chords that rows 1-3 had no room for take row 4 first, as
-    // voiced with the palette (spec 19); row 4's own choice fills the rest,
-    // knowing they are on the grid
-    const unused = allChords.slice(chordQueueIndex);
-    const waiting = unused.filter(chord => chord.isChordMatcherChord).slice(0, 4).map(chord => spelled({
-        chordName: chord.chordName,
-        romanNumeral: chord.romanNumeral,
-        notes: chord.notes,
-        chordType: chord.chordType,
-        quality: getQualityLabel(chord.chordType)
-    }));
-
-    // Dynamically generate row 4 based on analysis of rows 1-3
-    const computedRow4 = waiting.length === 4 ? [] : selectDynamicRow4Chords([...rows1to3, ...waiting], keyOffset, scaleDegrees, variantType, tonality, palettePriorities, paletteFilter, unused.filter(chord => !chord.isChordMatcherChord), spelling, template?.row4 || null);
-    const row4Chords = [...waiting, ...computedRow4];
-
-    // Fallback if not enough candidates (shouldn't happen)
-    while (row4Chords.length < 4) {
-        row4Chords.push({
-            chordName: getChordName(spelling, { romanNumeral: 'I' }, 'major'),
-            romanNumeral: 'I',
-            notes: buildChord(scaleDegrees[0], 'major', keyOffset),
-            chordType: 'major',
-            quality: 'Major'
-        });
-    }
-
-    // Row 4 is chosen after the palette is voiced, and the other styles leave it
-    // in root position; the Pedal style holds its pedal under row 4 as well. The
-    // Chord Matcher's chords were voiced with the palette, pedal included.
-    const computed = row4Chords.slice(waiting.length, 4);
-    const row4 = [...waiting, ...(variantType === 'Pedal' ? applyPedalVoicing(computed, pedalPitchClass) : computed)];
-
-    // Add Row 4 chords to pads
-    for (let i = 0; i < 4; i++) {
-        const chord = row4[i];
-        pads.push(spelled({
-            id: 13 + i,
-            chordName: chord.chordName,
-            romanNumeral: chord.romanNumeral,
-            notes: chord.notes,
-            chordType: chord.chordType,
-            quality: chord.quality,
-            row: 4,
-            col: i + 1,
-            isProgressionChord: false,
-            isChordMatcherChord: i < waiting.length || isRequested(degreeSemitones(rootDegree(spelling, { romanNumeral: chord.romanNumeral })), chord.chordType)
-        }));
-    }
-
+// Add 7ths to chords in Jazz variant: triads become 7th chords.
+// Only the four triads of JAZZ_SEVENTH are upgraded; every other
+// pad is left exactly as the palette built it. A dom9 or a sus4
+// used to pass a "has no 7 in its name" guard, be upgraded to
+// itself and have its own suffix appended a second time: i99,
+// Isus4sus4, Iadd9add9.
+//
+// Build on the root the chord was actually made from - indexing
+// back into scaleDegrees turned a ♭VII pad into a maj7 on the
+// natural VII while it kept its flat label.
+function jazzSeventh(chord, { palette, scaleDegrees, keyOffset, spelling, isRequested }) {
+    const upgraded = JAZZ_SEVENTH[chord.chordType];
+    if (!upgraded) return null;
+    const scaleDegree = chord.root ?? scaleDegrees[chord.degree % scaleDegrees.length];
+    // The numeral has to follow the chord, and the upgrade must not
+    // recreate a chord the palette already carries. The new suffix
+    // replaces the old one, and goes before the slash on an applied
+    // chord ('V/ii' -> 'V7/ii'): appending it at the end produced
+    // 'V/iiM7', a different string from the 'VM7/ii' the same upgrade
+    // produces elsewhere for the identical chord, and a diminished
+    // 'vii°' became 'vii°ø7' where it is 'viiø7'.
+    const slash = chord.romanNumeral.indexOf('/');
+    const head = slash === -1 ? chord.romanNumeral : chord.romanNumeral.slice(0, slash);
+    const tail = slash === -1 ? '' : chord.romanNumeral.slice(slash);
+    const oldSuffix = getRomanSuffix(chord.chordType);
+    const stem = oldSuffix && head.endsWith(oldSuffix) ? head.slice(0, -oldSuffix.length) : head;
+    const romanNumeral = stem + getRomanSuffix(upgraded) + tail;
+    // Nor may a palette pad recreate the sound of a chord the user
+    // asked for, which has its own pad: ii7 is the F6 asked for in C
+    // (spec 19)
+    if (palette.hasNumeral(romanNumeral) || isRequested(scaleDegree, upgraded)) return null;
+    palette.renameNumeral(chord.romanNumeral, romanNumeral);
     return {
-        name: variantType,
-        // The tonality the grid was built in, for the tooltips and the analysis
-        // line of the app (spec 07 §3.4, §3.5)
-        tonality,
-        pads
+        chordType: upgraded,
+        romanNumeral,
+        notes: buildChord(scaleDegree, upgraded, keyOffset),
+        chordName: getChordName(spelling, { romanNumeral, semitones: scaleDegree }, upgraded)
     };
 }
 

@@ -58,6 +58,7 @@
     "printAll": "Alle Progressionen drucken",
     "bulkCatalogHint": "Progressionen auf Abruf sind nicht so dein Ding? Lieber durch Hunderte Dateien wühlen? Bitte sehr -",
     "bulkCatalogDownloadLink": "lade jede Progression herunter, die dieser Generator erzeugen kann, fertig gebaut",
+    "bulkCatalogMidiDownloadLink": "lade jede Progression, die dieser Generator erzeugen kann, als MIDI-Datei herunter, fertig gebaut",
     "bulkCatalogProgressionsDetail": "(Tonart C - Pad Perform transponiert beim Import).",
     "bulkCatalogMidiDetail": "(alle zwölf Tonarten)."
   },
@@ -157,7 +158,8 @@
   },
   "errors": {
     "generateFirst": "Erzeugen Sie zuerst einige Progressionen",
-    "midiExportFailed": "Der MIDI-Export ist fehlgeschlagen. Bitte erneut versuchen."
+    "midiExportFailed": "Der MIDI-Export ist fehlgeschlagen. Bitte erneut versuchen.",
+    "exportFailed": "Der Export ist fehlgeschlagen. Bitte erneut versuchen."
   },
   "messages": {
     "selectNoteAndQuality": "Bitte einen Grundton und eine Akkordart auswählen",

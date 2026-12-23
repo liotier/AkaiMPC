@@ -40,7 +40,7 @@ export function generateMIDIFile(chords, progressionName, progressionChordIndice
 
     // Separate progression chords from palette chords
     const progressionChords = progressionChordIndices.length > 0
-        ? progressionChordIndices.map(idx => chords[idx]).filter(c => c)
+        ? progressionChordIndices.map(idx => chords[idx]).filter(Boolean)
         : [];
     const paletteChords = chords.filter((_, idx) => !progressionChordIndices.includes(idx));
 
@@ -72,7 +72,7 @@ export function generateMIDIFile(chords, progressionName, progressionChordIndice
 
     // Add chords sequentially
     orderedChords.forEach((chord, chordIndex) => {
-        if (!chord || !chord.notes || chord.notes.length === 0) return;
+        if (!chord?.notes?.length) return;
 
         // MIDI note numbers are 7-bit; anything else would corrupt the stream
         const notes = chord.notes.filter(n => Number.isInteger(n) && n >= 0 && n <= 127);
@@ -151,7 +151,7 @@ export function downloadMIDIFile(midiData, filename) {
     a.download = `${filename}.mid`;
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    a.remove();
     URL.revokeObjectURL(url);
 }
 
@@ -162,12 +162,12 @@ export function downloadMIDIFile(midiData, filename) {
  */
 export async function downloadAllMIDIFiles(progressions, baseFilename) {
     if (typeof JSZip === 'undefined') {
-        throw new Error('JSZip library not loaded');
+        throw new TypeError('JSZip library not loaded');
     }
 
     const zip = new JSZip();
 
-    progressions.forEach((progression, index) => {
+    progressions.forEach(progression => {
         const midiData = generateMIDIFile(
             progression.chords,
             progression.name,
@@ -183,6 +183,6 @@ export async function downloadAllMIDIFiles(progressions, baseFilename) {
     a.download = `${baseFilename}_MIDI.zip`;
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    a.remove();
     URL.revokeObjectURL(url);
 }
