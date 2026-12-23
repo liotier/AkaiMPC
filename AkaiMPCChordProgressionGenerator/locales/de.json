@@ -2,7 +2,8 @@
   "app": {
     "title": "Akkordfolgen-Generator",
     "subtitle": "Erstellen Sie musikalisch intelligente Akkordfolgen — visualisieren Sie sie als Klavier, Gitarren-Tabulatur oder klassische Notation",
-    "subtitleLine2": "Drucken Sie Akkord-Sheets zum Jammen mit anderen, exportieren Sie MIDI-Dateien für Ihre DAW oder exportieren Sie .progression-Dateien für das Akai MPC"
+    "subtitleLine2": "Drucken Sie Akkord-Sheets zum Jammen mit anderen, exportieren Sie MIDI-Dateien für Ihre DAW oder exportieren Sie .progression-Dateien für das Akai MPC",
+    "language": "Sprache"
   },
   "chordMatcher": {
     "title": "Akkord-Finder",
@@ -28,6 +29,7 @@
     },
     "addChord": "Akkord hinzufügen",
     "clearAll": "Alle löschen",
+    "removeChord": "{{chord}} entfernen",
     "compatibleLabel": "Kompatible Tonarten und Modi:",
     "noChordsSelected": "Keine Akkorde ausgewählt"
   },

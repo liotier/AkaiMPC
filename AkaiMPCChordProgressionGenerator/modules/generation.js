@@ -604,6 +604,19 @@ export function compatibleKeysAndModes(chordRequirements) {
     return compatible;
 }
 
+/**
+ * The pad the others are coloured against: the first, in pad order, that holds
+ * the tonic chord, whatever its extension (I, i, IM7, i7, I+), or pad 1 on a
+ * grid without one. A numeral that merely starts with the letter I (ii, iii,
+ * IV, It+6) is another chord, and V7/iv, which sounds I7, is a dominant.
+ * @param {Array<{id: number, romanNumeral: string}>} pads
+ * @returns {Object|undefined} The pad
+ */
+export function tonicPad(pads) {
+    const ordered = [...pads].sort((a, b) => a.id - b.id);
+    return ordered.find(pad => /^[Ii](?![IiVvt])/.test(pad.romanNumeral)) || ordered[0];
+}
+
 // Generate scale exploration (all chords from a scale/mode)
 // Rows 1-2 hold the triad on every scale degree, rows 3-4 the seventh chord on
 // every scale degree. Both are derived from the scale itself (see getScaleTriad

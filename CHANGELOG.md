@@ -2,6 +2,41 @@
 
 What changed, and why it's worth updating for.
 
+## 2026-12-23
+
+### Chord Progression Generator
+
+**The cadence on a card is the one the progression ends on.** Any ending with a
+V in its numeral was called "Authentic (V→I)": IV→I, which is plagal, ♭VII→I and
+iv→I, which take the back door, V→i, which has a minor name of its own, and
+♭VII→i or v→i, which are none of the seven cadences the app names. 22 of the 31
+progressions so labelled were wrong. Scale Mode no longer shows the
+cadence of the progression chosen in the other mode.
+
+**The Chord Matcher keeps to keys and modes that work together.** It filtered
+the two menus separately, so C and Lydian could both be offered when C Lydian
+does not hold your chords: in 30 of 80 tests with three chords, the pair it
+selected was not one of its own suggestions. The modes offered are now those of
+the selected key, and each suggestion is a button that selects its key and mode.
+When no scale holds every chord, the menus stay usable: Progression Palette Mode
+places your chords in any key. Once you have generated a grid, it follows the
+chords you add or remove; it used to stay in the old key while the menu, the
+card and the exported `rootNote` moved to the new one.
+
+**Scale Mode and the view survive a reload.** A reload, or a link you share,
+opened the Progression Palette Mode in the MPC Pads view, whatever you had
+chosen. Links now carry the generation mode; the view stays yours.
+
+**Pad colours start from the tonic.** The tints that say how far each chord is
+from the tonic were measured from the ii or the iii in 21 of the 184
+progressions. And after a click on a pad followed by a change
+of key, hovering no longer coloured anything until you clicked beside the pads.
+
+**Usable from the keyboard.** The Chord Matcher opens with Enter or Space, every
+menu and icon button has a name that a screen reader can read, in the six
+languages, and the pads can be reached with Tab, travelled with the arrows and
+played with Enter or Space.
+
 ## 2026-12-17
 
 ### Chord Progression Generator

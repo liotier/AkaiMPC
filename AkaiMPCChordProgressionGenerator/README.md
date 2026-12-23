@@ -53,7 +53,7 @@ Grab either from the download links under the generator.
 ### Chord Matcher: Bridge Your Samples to Theory
 Found a sample with killer chords but don't know the key? The Chord Matcher lets you:
 - Input the chords you've identified from your sample - 14 qualities including half-diminished (m7♭5), diminished 7th, minor-major 7th, 6th and minor 6th
-- Get instant suggestions for compatible keys and modes for **both** Progression Palette and Scale modes
+- Get instant suggestions for compatible keys and modes for **both** Progression Palette and Scale modes, and select one with a click
 - Generate complementary progressions that work with your source material, with every chord you entered on the grid and highlighted: in Progression Palette Mode right after the progression (a chord the progression already plays is highlighted on its own pad), in Scale Mode wherever the scale holds it. Chords are recognised by their notes, so an F6 you enter is the Dm7 already on a C major grid
 - Bridge the gap between sample-based and theory-based production
 
@@ -163,7 +163,7 @@ The fourth row isn't just filler—it's dynamically calculated based on sophisti
 
 ### Real-Time Production Tools
 - **WebMIDI Output Support** - Send chords directly to softsynths or hardware via MIDI (Firefox 108+, Chrome, Edge). Auto-detects available devices with graceful fallback to browser beep.
-- **Computer Keyboard Control** - Trigger pads 1-16 with keys `cvbn` (pads 1-4), `dfgh` (5-8), `erty` (9-12), `3456` (13-16). Compatible with AZERTY/QWERTY keyboards. Automatically targets the progression variant most visible in your viewport.
+- **Computer Keyboard Control** - Trigger pads 1-16 with keys `cvbn` (pads 1-4), `dfgh` (5-8), `erty` (9-12), `3456` (13-16). Compatible with AZERTY/QWERTY keyboards. Automatically targets the progression variant most visible in your viewport. Or reach the pads with Tab, move with the arrows and play with Enter or Space.
 - **Instant Audio Preview** - Hear any chord with real instrument sounds or browser beep
 - **Batch Operations** - Generate and export multiple progressions for your entire project
 

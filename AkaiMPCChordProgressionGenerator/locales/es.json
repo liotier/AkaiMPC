@@ -2,7 +2,8 @@
   "app": {
     "title": "Generador de progresiones de acordes",
     "subtitle": "Crea progresiones de acordes musicalmente inteligentes — visualízalas como piano, tablaturas de guitarra o notación clásica",
-    "subtitleLine2": "Imprime partituras de acordes para tocar con otros, exporta archivos MIDI para tu DAW, o exporta archivos .progression para el Akai MPC"
+    "subtitleLine2": "Imprime partituras de acordes para tocar con otros, exporta archivos MIDI para tu DAW, o exporta archivos .progression para el Akai MPC",
+    "language": "Idioma"
   },
   "chordMatcher": {
     "title": "Buscador de acordes",
@@ -28,6 +29,7 @@
     },
     "addChord": "Añadir acorde",
     "clearAll": "Borrar todo",
+    "removeChord": "Quitar {{chord}}",
     "compatibleLabel": "Tonalidades y modos compatibles:",
     "noChordsSelected": "Ningún acorde seleccionado"
   },
