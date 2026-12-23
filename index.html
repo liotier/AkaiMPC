@@ -70,6 +70,16 @@
             box-shadow: 0 8px 16px rgba(0,0,0,0.2);
         }
 
+        @media (prefers-reduced-motion: reduce) {
+            .card {
+                transition: none;
+            }
+
+            .card:hover {
+                transform: none;
+            }
+        }
+
         .card h2 {
             color: #5468d4;
             font-size: 28px;

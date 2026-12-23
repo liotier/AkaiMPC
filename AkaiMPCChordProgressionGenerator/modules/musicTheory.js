@@ -2253,10 +2253,12 @@ export function generateInversions(chordNotes) {
     // First inversion (move root up an octave)
     if (chordNotes.length >= 2) inversions.push(moved(index => index === 0 ? 12 : 0));
     if (chordNotes.length >= 3) {
-        // Second inversion (move root and third up an octave)
-        inversions.push(moved(index => index < 2 ? 12 : 0));
-        // Drop voicing (move top note down an octave)
-        inversions.push(moved(index => index === chordNotes.length - 1 ? -12 : 0));
+        inversions.push(
+            // Second inversion (move root and third up an octave)
+            moved(index => index < 2 ? 12 : 0),
+            // Drop voicing (move top note down an octave)
+            moved(index => index === chordNotes.length - 1 ? -12 : 0)
+        );
     }
     return inversions;
 }

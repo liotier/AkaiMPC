@@ -4,12 +4,13 @@
  */
 
 class I18n {
+    translations = {};
+    fallbackLang = 'en';
+    loadingPromises = {};
+    reportedMissing = new Set();
+
     constructor(defaultLang = 'en') {
         this.currentLang = defaultLang;
-        this.translations = {};
-        this.fallbackLang = 'en';
-        this.loadingPromises = {};
-        this.reportedMissing = new Set();
     }
 
     /**

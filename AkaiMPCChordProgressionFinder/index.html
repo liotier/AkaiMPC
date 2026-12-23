@@ -148,13 +148,27 @@
       margin-bottom: 24px;
     }
     
+    fieldset {
+      border: none;
+    }
+    
+    legend {
+      /* Floated, a legend is laid out like any other block */
+      float: left;
+      width: 100%;
+    }
+    
+    legend + * {
+      clear: both;
+    }
+    
     .filter-group {
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
     
-    .filter-group label, .filter-group .group-label {
+    .filter-group label, .filter-group legend {
       font-size: 12px;
       font-weight: 600;
       text-transform: uppercase;
@@ -616,8 +630,8 @@
       <input type="text" id="filterName" placeholder="Search by name...">
     </div>
     
-    <div class="chord-builder" role="group" aria-labelledby="chordFilterLabel">
-      <span class="group-label" id="chordFilterLabel">Chord Filter (must contain all)</span>
+    <fieldset class="chord-builder">
+      <legend>Chord Filter (must contain all)</legend>
       <div class="flex gap-8">
         <select id="chordFilterNote" aria-label="Note">
           <option value="">Select note...</option>
@@ -628,10 +642,10 @@
         <button class="primary" id="addChordFilter">Add Chord</button>
       </div>
       <div class="chord-tags" id="chordTags"></div>
-    </div>
+    </fieldset>
     
-    <div class="filter-group" role="group" aria-labelledby="displayOptionsLabel">
-      <span class="group-label" id="displayOptionsLabel">Display Options</span>
+    <fieldset class="filter-group">
+      <legend>Display Options</legend>
       <div class="flex gap-16" style="margin-top: 8px;">
         <label style="display: flex; align-items: center; gap: 4px; font-size: 14px;">
           <input type="checkbox" id="groupByKey"> Group by key
@@ -640,7 +654,7 @@
           <input type="checkbox" id="showIntervals"> Show intervals
         </label>
       </div>
-    </div>
+    </fieldset>
   </div>
   
   <!-- Vendored rather than loaded from a CDN with no integrity check - see
