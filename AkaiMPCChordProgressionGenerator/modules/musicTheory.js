@@ -1317,7 +1317,7 @@ export const progressions = {
  * @returns {{category: string, template: Object}|null} null if no genre lists the value
  */
 export function resolveTemplate(value, category = null) {
-    if (category !== null && Object.prototype.hasOwnProperty.call(progressions, category)) {
+    if (category !== null && Object.hasOwn(progressions, category)) {
         const template = progressions[category].find(p => p.value === value);
         if (template) return { category, template };
     }
@@ -2126,143 +2126,97 @@ export function getScaleSeventh(degree, mode) {
  */
 function hungarianAlgorithm(costMatrix) {
     const n = costMatrix.length;
-    if (n === 0) return { cost: 0, assignment: [] };
-
-    // Create working copy with row/column reduction
-    const matrix = costMatrix.map(row => [...row]);
-
-    // Step 1: Row reduction - subtract minimum from each row
-    for (let i = 0; i < n; i++) {
-        const rowMin = Math.min(...matrix[i]);
-        for (let j = 0; j < n; j++) {
-            matrix[i][j] -= rowMin;
-        }
-    }
-
-    // Step 2: Column reduction - subtract minimum from each column
-    for (let j = 0; j < n; j++) {
-        let colMin = Infinity;
-        for (let i = 0; i < n; i++) {
-            colMin = Math.min(colMin, matrix[i][j]);
-        }
-        for (let i = 0; i < n; i++) {
-            matrix[i][j] -= colMin;
-        }
-    }
-
-    // Step 3: Find optimal assignment using augmenting paths
-    const rowAssignment = new Array(n).fill(-1);
-    const colAssignment = new Array(n).fill(-1);
-
-    // Try to find initial assignment with zeros
-    for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) {
-            if (matrix[i][j] === 0 && colAssignment[j] === -1) {
-                rowAssignment[i] = j;
-                colAssignment[j] = i;
-                break;
-            }
-        }
-    }
+    const matrix = reducedMatrix(costMatrix);
+    const { rowAssignment, colAssignment } = assignZeros(matrix);
 
     // Augment assignment until optimal
     for (let iter = 0; iter < n * n; iter++) {
-        // Find unassigned row
-        let unassignedRow = -1;
-        for (let i = 0; i < n; i++) {
-            if (rowAssignment[i] === -1) {
-                unassignedRow = i;
-                break;
-            }
-        }
-
+        const unassignedRow = rowAssignment.indexOf(-1);
         if (unassignedRow === -1) break; // All rows assigned
 
-        // BFS to find augmenting path
-        const rowVisited = new Array(n).fill(false);
-        const colVisited = new Array(n).fill(false);
-        const parent = new Array(n).fill(-1);
-        const queue = [unassignedRow];
-        rowVisited[unassignedRow] = true;
-        let foundAugmentingPath = false;
-        let endCol = -1;
-
-        while (queue.length > 0 && !foundAugmentingPath) {
-            const row = queue.shift();
-
-            for (let col = 0; col < n; col++) {
-                if (!colVisited[col] && matrix[row][col] === 0) {
-                    colVisited[col] = true;
-                    parent[col] = row;
-
-                    if (colAssignment[col] === -1) {
-                        // Found augmenting path
-                        foundAugmentingPath = true;
-                        endCol = col;
-                        break;
-                    } else {
-                        // Continue BFS
-                        const nextRow = colAssignment[col];
-                        if (!rowVisited[nextRow]) {
-                            rowVisited[nextRow] = true;
-                            queue.push(nextRow);
-                        }
-                    }
-                }
-            }
-        }
-
-        if (foundAugmentingPath) {
+        const search = findAugmentingPath(matrix, unassignedRow, colAssignment);
+        if (search.endCol !== -1) {
             // Augment along the path
-            let col = endCol;
+            let col = search.endCol;
             while (col !== -1) {
-                const row = parent[col];
+                const row = search.parent[col];
                 const prevCol = rowAssignment[row];
                 rowAssignment[row] = col;
                 colAssignment[col] = row;
                 col = prevCol;
             }
-        } else {
-            // No augmenting path found, need to modify matrix
-            // Find minimum uncovered element
-            let minUncovered = Infinity;
-            for (let i = 0; i < n; i++) {
-                if (rowVisited[i]) {
-                    for (let j = 0; j < n; j++) {
-                        if (!colVisited[j]) {
-                            minUncovered = Math.min(minUncovered, matrix[i][j]);
-                        }
-                    }
-                }
-            }
-
-            if (minUncovered === Infinity) break;
-
-            // Subtract from uncovered, add to double-covered
-            for (let i = 0; i < n; i++) {
-                for (let j = 0; j < n; j++) {
-                    if (rowVisited[i] && !colVisited[j]) {
-                        matrix[i][j] -= minUncovered;
-                    } else if (!rowVisited[i] && colVisited[j]) {
-                        matrix[i][j] += minUncovered;
-                    }
-                }
-            }
-        }
+        } else if (!uncoverZero(matrix, search)) break;
     }
 
     // Calculate total cost from original matrix
-    let totalCost = 0;
-    const assignment = [];
-    for (let i = 0; i < n; i++) {
-        const j = rowAssignment[i];
-        if (j !== -1) {
-            totalCost += costMatrix[i][j];
-            assignment.push({ from: i, to: j, cost: costMatrix[i][j] });
+    const assignment = rowAssignment
+        .map((to, from) => ({ from, to, cost: costMatrix[from][to] }))
+        .filter(({ to }) => to !== -1);
+    return { cost: assignment.reduce((total, { cost }) => total + cost, 0), assignment };
+}
+
+// A working copy, the minimum subtracted from each row, then from each column
+function reducedMatrix(costMatrix) {
+    const byRow = costMatrix.map(row => {
+        const rowMin = Math.min(...row);
+        return row.map(cost => cost - rowMin);
+    });
+    const colMins = byRow.map((_, col) => Math.min(...byRow.map(row => row[col])));
+    return byRow.map(row => row.map((cost, col) => cost - colMins[col]));
+}
+
+// An initial assignment: each row takes the first free column where it has a zero
+function assignZeros(matrix) {
+    const rowAssignment = new Array(matrix.length).fill(-1);
+    const colAssignment = new Array(matrix.length).fill(-1);
+    matrix.forEach((costs, row) => {
+        const col = costs.findIndex((cost, candidate) => cost === 0 && colAssignment[candidate] === -1);
+        if (col === -1) return;
+        rowAssignment[row] = col;
+        colAssignment[col] = row;
+    });
+    return { rowAssignment, colAssignment };
+}
+
+// Breadth-first search for an augmenting path from an unassigned row: endCol is
+// the free column it reaches, or -1
+function findAugmentingPath(matrix, startRow, colAssignment) {
+    const rowVisited = new Array(matrix.length).fill(false);
+    const colVisited = new Array(matrix.length).fill(false);
+    const parent = new Array(matrix.length).fill(-1);
+    const queue = [startRow];
+    rowVisited[startRow] = true;
+
+    for (const row of queue) { // the loop also visits the rows it appends
+        for (let col = 0; col < matrix.length; col++) {
+            if (colVisited[col] || matrix[row][col] !== 0) continue;
+            colVisited[col] = true;
+            parent[col] = row;
+            const nextRow = colAssignment[col];
+            if (nextRow === -1) return { endCol: col, parent, rowVisited, colVisited };
+            if (!rowVisited[nextRow]) {
+                rowVisited[nextRow] = true;
+                queue.push(nextRow);
+            }
         }
     }
+    return { endCol: -1, parent, rowVisited, colVisited };
+}
 
-    return { cost: totalCost, assignment };
+// Without an augmenting path, the least cost in a visited row and an unvisited
+// column becomes a new zero: subtract it there, add it where a visited column
+// meets an unvisited row. False when there is no such cost.
+function uncoverZero(matrix, { rowVisited, colVisited }) {
+    const uncovered = matrix.filter((_, row) => rowVisited[row])
+        .flatMap(costs => costs.filter((_, col) => !colVisited[col]));
+    if (uncovered.length === 0) return false;
+
+    const least = Math.min(...uncovered);
+    matrix.forEach((costs, row) => costs.forEach((_, col) => {
+        if (rowVisited[row] && !colVisited[col]) costs[col] -= least;
+        else if (!rowVisited[row] && colVisited[col]) costs[col] += least;
+    }));
+    return true;
 }
 
 // Calculate the total voice leading distance between two chords using Hungarian algorithm
@@ -2272,8 +2226,8 @@ export function calculateVoiceLeadingDistance(chord1Notes, chord2Notes) {
     const notes1 = [...chord1Notes];
     const notes2 = [...chord2Notes];
 
-    while (notes1.length < maxLength) notes1.push(notes1[notes1.length - 1] + 12);
-    while (notes2.length < maxLength) notes2.push(notes2[notes2.length - 1] + 12);
+    while (notes1.length < maxLength) notes1.push(notes1.at(-1) + 12);
+    while (notes2.length < maxLength) notes2.push(notes2.at(-1) + 12);
 
     // Build cost matrix for Hungarian algorithm
     const costMatrix = [];
@@ -2292,34 +2246,18 @@ export function calculateVoiceLeadingDistance(chord1Notes, chord2Notes) {
 
 // Generate all reasonable inversions of a chord within a comfortable range
 export function generateInversions(chordNotes) {
-    const inversions = [];
-    const baseChord = [...chordNotes];
+    // The chord with some of its notes moved by semitones, in ascending order
+    const moved = shiftOf => chordNotes.map((note, index) => note + shiftOf(index)).sort((a, b) => a - b);
 
-    // Root position
-    inversions.push([...baseChord]);
-
+    const inversions = [[...chordNotes]]; // Root position
     // First inversion (move root up an octave)
-    if (baseChord.length >= 2) {
-        const firstInv = [...baseChord];
-        firstInv[0] += 12;
-        inversions.push(firstInv.sort((a, b) => a - b));
+    if (chordNotes.length >= 2) inversions.push(moved(index => index === 0 ? 12 : 0));
+    if (chordNotes.length >= 3) {
+        // Second inversion (move root and third up an octave)
+        inversions.push(moved(index => index < 2 ? 12 : 0));
+        // Drop voicing (move top note down an octave)
+        inversions.push(moved(index => index === chordNotes.length - 1 ? -12 : 0));
     }
-
-    // Second inversion (move root and third up an octave)
-    if (baseChord.length >= 3) {
-        const secondInv = [...baseChord];
-        secondInv[0] += 12;
-        secondInv[1] += 12;
-        inversions.push(secondInv.sort((a, b) => a - b));
-    }
-
-    // Drop voicings (move top note down an octave)
-    if (baseChord.length >= 3) {
-        const drop2 = [...baseChord];
-        drop2[drop2.length - 1] -= 12;
-        inversions.push(drop2.sort((a, b) => a - b));
-    }
-
     return inversions;
 }
 
@@ -2351,7 +2289,7 @@ export function optimizeVoiceLeading(chordProgression) {
     const optimized = [];
     let previousNotes = null;
 
-    chordProgression.forEach((chord, index) => {
+    chordProgression.forEach(chord => {
         const optimizedNotes = findBestVoicing(chord.notes, previousNotes);
 
         optimized.push({
@@ -2375,8 +2313,7 @@ function buildVoicingFromBass(bassNote, uniquePCs) {
     const voicing = [bassNote];
     let currentNote = bassNote;
 
-    for (let i = 0; i < remaining.length; i++) {
-        const targetPC = remaining[i];
+    for (const targetPC of remaining) {
         // Find next occurrence of this pitch class
         let nextNote = currentNote + 1;
         while ((nextNote % 12) !== targetPC && nextNote < bassNote + 24) {
@@ -2544,7 +2481,7 @@ export function optimizeSmoothVoiceLeading(chordProgression) {
     const optimized = [];
     let previousNotes = null;
 
-    chordProgression.forEach((chord, index) => {
+    chordProgression.forEach(chord => {
         const optimizedNotes = findBestSmoothVoicing(chord.notes, previousNotes);
 
         optimized.push({
@@ -2658,7 +2595,7 @@ export function applyOpenVoicing(chordNotes) {
     // Drop-2 voicing: move second-highest note down an octave
     const openVoiced = [...sorted];
     if (openVoiced.length >= 3) {
-        const dropped = openVoiced[openVoiced.length - 2] - 12;
+        const dropped = openVoiced.at(-2) - 12;
         // Clamp to musically useful range (C2=36 minimum)
         openVoiced[openVoiced.length - 2] = dropped < 36 ? dropped + 12 : dropped;
     }
@@ -2851,7 +2788,8 @@ export function templateSpelling(key, tonality = 'major') {
 export function scaleSpelling(key, mode) {
     const own = getScaleDegrees(mode);
     const parent = SCALE_HARMONY_PARENT[mode];
-    const steps = own.length === 7 ? own : parent ? getScaleDegrees(parent) : null;
+    const parentSteps = parent ? getScaleDegrees(parent) : null;
+    const steps = own.length === 7 ? own : parentSteps;
     if (steps) {
         const scale = spellScale(spellTonic(key, steps), steps);
         return { kind: 'scale', tonic: scale[0], scale, pitchClasses: new Set(scale.map(notePitchClass)) };
@@ -2868,7 +2806,7 @@ export function scaleSpelling(key, mode) {
  */
 function numeralNote(reference, numeral) {
     const parsed = parseRomanStem(numeral);
-    if (!parsed || parsed.degree === null) return null;
+    if (!parsed?.degree) return null;
     const index = SPELLING_NUMERALS[parsed.degree];
     let shift = 0;
     for (const symbol of parsed.accidentals) shift += symbol === '♭' || symbol === 'b' ? -1 : 1;
@@ -2945,14 +2883,15 @@ export function rootDegree(spelling, position) {
     return { step: step + 1, alteration };
 }
 
+const DEGREE_SHIFT = { bb: -2, b: -1, '#': 1 };
+
 // '#5' -> { number: 5, semitones: 8 }. A 9th to a 13th is the 2nd to the 6th
 // an octave up.
 function parseDegree(degree) {
     const [, accidental, digits] = /^(bb|b|#)?(\d+)$/.exec(degree);
     const number = Number(digits);
     const simple = ((number - 1) % 7) + 1;
-    const shift = accidental === 'bb' ? -2 : accidental === 'b' ? -1 : accidental === '#' ? 1 : 0;
-    return { number, semitones: MAJOR_STEPS[simple - 1] + (number > 7 ? 12 : 0) + shift };
+    return { number, semitones: MAJOR_STEPS[simple - 1] + (number > 7 ? 12 : 0) + (DEGREE_SHIFT[accidental] || 0) };
 }
 
 /**
@@ -2983,7 +2922,8 @@ export function spellChord(spelling, position, chordType, notes) {
             const letter = letterByPitchClass.get(mod12(midi));
             // A note the chord type does not have cannot happen (audit check B);
             // if it did, audit check S3 would report the letter this gives it
-            const note = letter === undefined ? plainestNote(mod12(midi), root.accidental < 0 ? -1 : 1) : letterNote(letter, mod12(midi));
+            const side = root.accidental < 0 ? -1 : 1;
+            const note = letter === undefined ? plainestNote(mod12(midi), side) : letterNote(letter, mod12(midi));
             return noteName(note) + (Math.floor((midi - note.accidental) / 12) - 2);
         })
     };
@@ -3107,7 +3047,7 @@ export function getChordName(spelling, position, chordType) {
 export function getInversionNotation(spelling) {
     const bass = spelling?.notes?.[0];
     if (!bass) return '';
-    return bass.replace(/-?\d+$/, '') === spelling.root ? '' : '/' + bass;
+    return /^[^\d-]*/.exec(bass)[0] === spelling.root ? '' : '/' + bass;
 }
 
 /**
@@ -3300,7 +3240,7 @@ function isDominantType(chordType) {
 
 // A dominant on ♭II, or SubV7: the tritone substitute of V7 (spec 14 D3, D12)
 function isTritoneSubstitute(romanNumeral, chordType) {
-    if (/^SubV/.test(romanNumeral)) return true;
+    if (romanNumeral.startsWith('SubV')) return true;
     if (romanNumeral.includes('/')) return false;
     const parsed = parseRomanStem(romanNumeral);
     return !!parsed && /[♭b]/.test(parsed.accidentals) && parsed.degree === 'II' && isDominantType(chordType);
@@ -3318,15 +3258,18 @@ function isTritoneSubstitute(romanNumeral, chordType) {
  * @returns {'diatonic'|'borrowed'|'applied'|'chromatic'}
  */
 export function classifyProgressionChord(pad, tonality, tonicPitchClass) {
-    const numeral = pad.romanNumeral || '';
-    const chordType = pad.chordType;
-    const parsed = parseRomanStem(numeral.split('/')[0]);
-    const accidental = parsed ? parsed.accidentals : '';
-    const degree = parsed ? parsed.degree : null;
-    const flat = /[♭b]/.test(accidental);
+    const mode = tonality === 'minor' ? 'minor' : 'major';
+    return classifyByNumeral(pad.romanNumeral || '', pad.chordType, mode) ||
+        classifyByNotes(pad.notes || [], mode, tonicPitchClass);
+}
+
+// Rules 1 to 7, which the numeral and the chord type decide; null when none does
+function classifyByNumeral(numeral, chordType, mode) {
+    const { accidentals = '', degree = null, lower = false } = parseRomanStem(numeral.split('/')[0]) || {};
+    const flat = /[♭b]/.test(accidentals);
     const family = getChordFamily(chordType);
-    const dominant = isDominantType(chordType);
-    const major = tonality !== 'minor';
+    const onKeyDegree = (...degrees) => !accidentals && degrees.includes(degree);
+    const majorKeyDominant = mode === 'major' && isDominantType(chordType);
 
     // 1. An applied chord written as one
     if (numeral.includes('/')) return 'applied';
@@ -3337,20 +3280,24 @@ export function classifyProgressionChord(pad, tonality, tonicPitchClass) {
     if (isTritoneSubstitute(numeral, chordType)) return 'chromatic';
     // 4. A dominant seventh on II, III, VI or VII in a major key is a secondary
     //    dominant; a plain major triad there is not decided here (D6)
-    if (major && !accidental && ['II', 'III', 'VI', 'VII'].includes(degree) && dominant) return 'applied';
+    if (majorKeyDominant && onKeyDegree('II', 'III', 'VI', 'VII')) return 'applied';
     // 5. A minor chord on a flattened degree: double mixture. Its C♭ shares a
     //    pitch class with the leading tone B, so pitch classes cannot tell (D8)
-    if (flat && parsed.lower && family === 'minor') return 'chromatic';
+    if (flat && lower && family === 'minor') return 'chromatic';
     // 6. A diminished chord off the key's own degrees: passing or leading-tone
-    if (family === 'diminished' && !(!accidental && (degree === 'VII' || degree === 'II'))) return 'chromatic';
+    if (family === 'diminished' && !onKeyDegree('VII', 'II')) return 'chromatic';
     // 7. The blues I7 and IV7 (D5)
-    if (major && !accidental && (degree === 'I' || degree === 'IV') && dominant) return 'diatonic';
+    if (majorKeyDominant && onKeyDegree('I', 'IV')) return 'diatonic';
+    return null;
+}
 
-    const pitchClasses = (pad.notes || []).map(note => ((note - tonicPitchClass) % 12 + 12) % 12);
+function classifyByNotes(notes, mode, tonicPitchClass) {
+    const pitchClasses = notes.map(note => ((note - tonicPitchClass) % 12 + 12) % 12);
+    const allIn = source => pitchClasses.every(pc => source.has(pc));
     // 8. Every note in the key
-    if (pitchClasses.every(pc => DIATONIC_PITCH_CLASSES[major ? 'major' : 'minor'].has(pc))) return 'diatonic';
+    if (allIn(DIATONIC_PITCH_CLASSES[mode])) return 'diatonic';
     // 9. Every note in one parallel mode
-    if (PARALLEL_SOURCES[major ? 'major' : 'minor'].some(source => pitchClasses.every(pc => source.has(pc)))) return 'borrowed';
+    if (PARALLEL_SOURCES[mode].some(allIn)) return 'borrowed';
     // 10. Anything else
     return 'chromatic';
 }
@@ -3385,32 +3332,34 @@ export function chordRoleKey(romanNumeral, chordType, tonality, has) {
     if (!tonality) return chordTypeRoleKey(chordType, has);
     if (isTritoneSubstitute(numeral, chordType)) return 'chordRoles.SUBV7';
 
-    const table = { minor: 'chordRolesMinor', major: 'chordRolesMajor' }[tonality];
-    if (table && numeral) {
-        const candidates = [numeral];
-        if (/[°ø]/.test(numeral)) candidates.push(numeral.toUpperCase().replace('Ø', '°').replace(/°7$/, '°'));
-        candidates.push(numeral.replaceAll(QUALITY_MARKINGS_CASE_KEPT, ''), numeral.toUpperCase().replaceAll(QUALITY_MARKINGS, ''));
-        for (const candidate of candidates) {
-            if (has(`${table}.${candidate}`)) return `${table}.${candidate}`;
-        }
-    }
-
     const upper = numeral.toUpperCase();
-    const candidates = [
-        `chordRoles.${numeral}`,
-        `chordRoles.${upper}`,
-        `chordRoles.${numeral.replaceAll(QUALITY_MARKINGS_CASE_KEPT, '')}`,
-        `chordRoles.${upper.replaceAll(QUALITY_MARKINGS, '')}`,
-        chordType ? `chordRoles.types.${chordType}` : null
-    ].filter(Boolean);
-    for (const candidate of candidates) {
-        if (has(candidate)) return candidate;
-    }
+    const key = [...tonalityRoleKeys(numeral, tonality), ...[
+        numeral,
+        upper,
+        numeral.replaceAll(QUALITY_MARKINGS_CASE_KEPT, ''),
+        upper.replaceAll(QUALITY_MARKINGS, ''),
+        ...(chordType ? [`types.${chordType}`] : [])
+    ].map(name => `chordRoles.${name}`)].find(has);
+    if (key) return key;
 
     const family = chordFamilyRoleKey(chordType);
     if (family) return family;
     if (upper.includes('♭') || upper.includes('♯')) return 'chordRoles.borrowed';
     return 'chordRoles.default';
+}
+
+// The keys a numeral may have in the table of its template's tonality, as
+// written first
+function tonalityRoleKeys(numeral, tonality) {
+    const table = { minor: 'chordRolesMinor', major: 'chordRolesMajor' }[tonality];
+    if (!table || !numeral) return [];
+    const upper = numeral.toUpperCase();
+    return [
+        numeral,
+        ...(/[°ø]/.test(numeral) ? [upper.replace('Ø', '°').replace(/°7$/, '°')] : []),
+        numeral.replaceAll(QUALITY_MARKINGS_CASE_KEPT, ''),
+        upper.replaceAll(QUALITY_MARKINGS, '')
+    ].map(name => `${table}.${name}`);
 }
 
 // Generic descriptions by chord family
@@ -3437,14 +3386,14 @@ function chordTypeRoleKey(chordType, has) {
  * @returns {{name: string, degree: string}|null} null for a pad without a degree
  */
 export function chordPhraseKeys(pad) {
-    if (!pad || !pad.degree) return null;
+    if (!pad?.degree) return null;
     return { name: `chordTypeNames.${pad.chordType}`, degree: `degreePhrases.${degreePhraseKey(pad.degree)}` };
 }
 
 /** '1', 'b7', '#4': a degree as its phrase key, and as the pad's data-degree. */
 export function degreePhraseKey(degree) {
-    const sign = degree.alteration < 0 ? 'b' : degree.alteration > 0 ? '#' : '';
-    return sign + degree.step;
+    if (degree.alteration === 0) return String(degree.step);
+    return (degree.alteration < 0 ? 'b' : '#') + degree.step;
 }
 
 /**
@@ -3519,57 +3468,59 @@ const APPLIED_CHORD = /^V(7?)\/([♭♯]?)(VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|
 // read as 'I' followed by a 'V' suffix, nor 'iii' as 'i' followed by 'ii'.
 const PLAIN_CHORD = /^([♭♯]?)(VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|ii|i)(.*)$/;
 
+const ALTERATION = { '♭': 'flat', '♯': 'sharp' };
+const ALTERATION_SEMITONES = { '♭': -1, '♯': 1 };
+
 function parseChordToken(token, template) {
+    const applied = APPLIED_CHORD.exec(token);
+    if (applied) return appliedChord(applied);
+
     const fail = reason => {
-        throw new Error(`Unparseable chord token "${token}" in template "${template}"${reason ? `: ${reason}` : ''}`);
+        const because = reason ? `: ${reason}` : '';
+        throw new Error(`Unparseable chord token "${token}" in template "${template}"${because}`);
     };
-
-    const applied = token.match(APPLIED_CHORD);
-    if (applied) {
-        const [, seventh, targetAccidental, targetStem] = applied;
-        const accidentalShift = targetAccidental === '♭' ? -1 : targetAccidental === '♯' ? 1 : 0;
-        const targetSemitone = MAJOR_SCALE_SEMITONES[STEM_DEGREE[targetStem.toUpperCase()]] + accidentalShift;
-        const rootSemitone = ((targetSemitone + 7) % 12 + 12) % 12;
-
-        // Spell the root as a degree of the major scale. One the scale lacks
-        // takes the target's accidental, so V7/♭III is ♭VII7 (B♭7 in C), and is
-        // raised for a natural target, as a dominant leading up to it: V/vii is
-        // ♯IV (F♯ in C).
-        let degree = MAJOR_SCALE_SEMITONES.indexOf(rootSemitone);
-        let alteration = '';
-        if (degree === -1 && targetAccidental === '♭') {
-            degree = MAJOR_SCALE_SEMITONES.indexOf((rootSemitone + 1) % 12);
-            alteration = 'flat';
-        } else if (degree === -1) {
-            degree = MAJOR_SCALE_SEMITONES.indexOf((rootSemitone + 11) % 12);
-            alteration = 'sharp';
-        }
-
-        return {
-            degree,
-            quality: seventh ? 'dom7' : 'major',
-            alteration,
-            isSecondary: true,
-            secondaryTarget: targetStem,
-            originalChord: token
-        };
-    }
     if (token.includes('/')) {
         fail(token.startsWith('vii')
             ? 'secondary leading-tone chords are reserved in the grammar but not supported yet'
             : 'the only applied chords are V/x and V7/x');
     }
 
-    const plain = token.match(PLAIN_CHORD);
+    const plain = PLAIN_CHORD.exec(token);
     if (!plain) fail();
     const [, accidental, stem, suffix] = plain;
-    const quality = suffixChordType(stem === stem.toLowerCase(), suffix);
-    if (!quality) fail(`no chord type has the suffix "${suffix}" after ${stem === stem.toLowerCase() ? 'a lower' : 'an upper'}-case numeral`);
+    const isLower = stem === stem.toLowerCase();
+    const quality = suffixChordType(isLower, suffix);
+    if (!quality) fail(`no chord type has the suffix "${suffix}" after ${isLower ? 'a lower' : 'an upper'}-case numeral`);
 
     return {
         degree: STEM_DEGREE[stem.toUpperCase()],
         quality,
-        alteration: accidental === '♭' ? 'flat' : accidental === '♯' ? 'sharp' : ''
+        alteration: ALTERATION[accidental] || ''
+    };
+}
+
+function appliedChord([token, seventh, targetAccidental, targetStem]) {
+    const targetSemitone = MAJOR_SCALE_SEMITONES[STEM_DEGREE[targetStem.toUpperCase()]] + (ALTERATION_SEMITONES[targetAccidental] || 0);
+    const rootSemitone = ((targetSemitone + 7) % 12 + 12) % 12;
+
+    // Spell the root as a degree of the major scale. One the scale lacks
+    // takes the target's accidental, so V7/♭III is ♭VII7 (B♭7 in C), and is
+    // raised for a natural target, as a dominant leading up to it: V/vii is
+    // ♯IV (F♯ in C).
+    let degree = MAJOR_SCALE_SEMITONES.indexOf(rootSemitone);
+    let alteration = '';
+    if (degree === -1) {
+        alteration = targetAccidental === '♭' ? 'flat' : 'sharp';
+        degree = MAJOR_SCALE_SEMITONES.indexOf((rootSemitone + (alteration === 'flat' ? 1 : 11)) % 12);
+    }
+
+    return {
+        degree,
+        quality: seventh ? 'dom7' : 'major',
+        alteration,
+        isSecondary: true,
+        secondaryTarget: targetStem,
+        originalChord: token
     };
 }
 

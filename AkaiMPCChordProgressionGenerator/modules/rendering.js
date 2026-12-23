@@ -50,14 +50,52 @@ export function generateKeyboardSVG(notes) {
 const FRET_COUNT = 4;
 const STRING_COUNT = 6;
 
-export function generateGuitarSVG(guitarChord, pad, isLeftHanded) {
-    const width = 150;
-    const height = 152;  // room under the grid for the "approx." marker
-    const stringSpacing = 20;
-    const fretSpacing = 28;
-    const leftMargin = 25;
-    const topMargin = 25;
+// The chord diagram's geometry
+const width = 150;
+const height = 152;  // room under the grid for the "approx." marker
+const stringSpacing = 20;
+const fretSpacing = 28;
+const leftMargin = 25;
+const topMargin = 25;
 
+// What one string shows: a cross when muted, a ring when open, else a dot on
+// its fret with the finger's number when the shape gives one
+function stringMarkSVG(fret, finger, stringIndex, startFret) {
+    const x = leftMargin + stringIndex * stringSpacing;
+
+    if (fret === 'x') {
+        // Muted string
+        return `<text x="${x}" y="${topMargin - 8}" text-anchor="middle"
+                font-size="16" font-weight="bold">×</text>`;
+    }
+    if (fret === '0') {
+        // Open string
+        return `<circle cx="${x}" cy="${topMargin - 8}" r="6"
+                fill="none" stroke="black" stroke-width="2"/>`;
+    }
+    // Adjust position based on starting fret (for positions above open position)
+    const y = topMargin + (Number(fret) - startFret + 0.5) * fretSpacing;
+    const dot = `<circle cx="${x}" cy="${y}" r="8" fill="black"/>`;
+    if (finger === 'x' || finger === '0' || finger === fret) return dot;
+    return dot + `<text x="${x}" y="${y + 3}" text-anchor="middle"
+                    font-size="8" fill="white" font-weight="bold">${finger}</text>`;
+}
+
+function barreSVG(barre, startFret, isLeftHanded) {
+    const y = topMargin + (barre.fret - startFret + 0.5) * fretSpacing;
+
+    // Mirror the barre with the strings, otherwise a partial barre stays on
+    // the right-handed strings while the dots move to the left-handed ones
+    const from = isLeftHanded ? STRING_COUNT + 1 - barre.to : barre.from;
+    const to = isLeftHanded ? STRING_COUNT + 1 - barre.from : barre.to;
+
+    const fromX = leftMargin + Math.max(0, from - 1) * stringSpacing;
+    const toX = leftMargin + Math.min(STRING_COUNT - 1, to - 1) * stringSpacing;
+    return `<rect x="${fromX - 8}" y="${y - 8}" width="${toX - fromX + 16}" height="16"
+            rx="8" fill="black" opacity="0.3"/>`;
+}
+
+export function generateGuitarSVG(guitarChord, pad, isLeftHanded) {
     let svg = `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
 
     // Parse frets and fingers
@@ -69,7 +107,7 @@ export function generateGuitarSVG(guitarChord, pad, isLeftHanded) {
     // Cm (x35543) and Gm (355333) off the bottom of the diagram.
     const fretNumbers = frets
         .filter(f => f !== 'x' && f !== '0')
-        .map(f => parseInt(f));
+        .map(Number);
     const minFret = fretNumbers.length > 0 ? Math.min(...fretNumbers) : 1;
     const maxFret = fretNumbers.length > 0 ? Math.max(...fretNumbers) : 1;
     const startFret = maxFret <= FRET_COUNT ? 1 : minFret;
@@ -104,50 +142,10 @@ export function generateGuitarSVG(guitarChord, pad, isLeftHanded) {
             stroke="black" stroke-width="${strokeWidth}"/>`;
     }
 
-    // Draw fret positions
     frets.forEach((fret, stringIndex) => {
-        const x = leftMargin + stringIndex * stringSpacing;
-
-        if (fret === 'x') {
-            // Muted string
-            svg += `<text x="${x}" y="${topMargin - 8}" text-anchor="middle"
-                font-size="16" font-weight="bold">×</text>`;
-        } else if (fret === '0') {
-            // Open string
-            svg += `<circle cx="${x}" cy="${topMargin - 8}" r="6"
-                fill="none" stroke="black" stroke-width="2"/>`;
-        } else {
-            // Fretted note
-            const fretNum = parseInt(fret);
-            // Adjust position based on starting fret (for positions above open position)
-            const displayFret = fretNum - startFret + 1;
-            const y = topMargin + (displayFret - 0.5) * fretSpacing;
-            svg += `<circle cx="${x}" cy="${y}" r="8" fill="black"/>`;
-
-            // Add finger number if available
-            const fingerNum = fingers[stringIndex];
-            if (fingerNum !== 'x' && fingerNum !== '0' && fingerNum !== fret) {
-                svg += `<text x="${x}" y="${y + 3}" text-anchor="middle"
-                    font-size="8" fill="white" font-weight="bold">${fingerNum}</text>`;
-            }
-        }
+        svg += stringMarkSVG(fret, fingers[stringIndex], stringIndex, startFret);
     });
-
-    // Draw barre if present
-    if (guitarChord.barre) {
-        const displayBarreFret = guitarChord.barre.fret - startFret + 1;
-        const y = topMargin + (displayBarreFret - 0.5) * fretSpacing;
-
-        // Mirror the barre with the strings, otherwise a partial barre stays on
-        // the right-handed strings while the dots move to the left-handed ones
-        const from = isLeftHanded ? STRING_COUNT + 1 - guitarChord.barre.to : guitarChord.barre.from;
-        const to = isLeftHanded ? STRING_COUNT + 1 - guitarChord.barre.from : guitarChord.barre.to;
-
-        const fromX = leftMargin + Math.max(0, from - 1) * stringSpacing;
-        const toX = leftMargin + Math.min(STRING_COUNT - 1, to - 1) * stringSpacing;
-        svg += `<rect x="${fromX - 8}" y="${y - 8}" width="${toX - fromX + 16}" height="16"
-            rx="8" fill="black" opacity="0.3"/>`;
-    }
+    if (guitarChord.barre) svg += barreSVG(guitarChord.barre, startFret, isLeftHanded);
 
     // Flag shapes that stand in for a quality the chord library has no entry
     // for. Drawn under the grid, clear of the muted-string crosses on top.

@@ -38,7 +38,7 @@ function crc32(buf) {
         }
     }
     let crc = 0xFFFFFFFF;
-    for (let i = 0; i < buf.length; i++) crc = table[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+    for (const byte of buf) crc = table[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
     return (crc ^ 0xFFFFFFFF) >>> 0;
 }
 
