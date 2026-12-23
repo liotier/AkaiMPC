@@ -2,7 +2,8 @@
   "app": {
     "title": "Chord Progression Generator",
     "subtitle": "Create musically intelligent chord progressions — view as piano, guitar tabs, or staff notation",
-    "subtitleLine2": "Print chord sheets to jam with others, export MIDI files for DAWs, or export .progression files for Akai MPC"
+    "subtitleLine2": "Print chord sheets to jam with others, export MIDI files for DAWs, or export .progression files for Akai MPC",
+    "language": "Language"
   },
   "chordMatcher": {
     "title": "Chord Matcher",
@@ -28,6 +29,7 @@
     },
     "addChord": "Add Chord",
     "clearAll": "Clear All",
+    "removeChord": "Remove {{chord}}",
     "compatibleLabel": "Compatible Keys & Modes:",
     "noChordsSelected": "No chords selected"
   },

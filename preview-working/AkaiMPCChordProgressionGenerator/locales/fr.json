@@ -2,7 +2,8 @@
   "app": {
     "title": "Générateur de progressions d'accords",
     "subtitle": "Créez des progressions d'accords musicalement intelligentes — visualisez-les en piano, tablatures guitare ou notation classique",
-    "subtitleLine2": "Imprimez des grilles d'accords pour jouer avec d'autres, exportez des fichiers MIDI pour votre DAW, ou exportez des fichiers .progression pour l'Akai MPC"
+    "subtitleLine2": "Imprimez des grilles d'accords pour jouer avec d'autres, exportez des fichiers MIDI pour votre DAW, ou exportez des fichiers .progression pour l'Akai MPC",
+    "language": "Langue"
   },
   "chordMatcher": {
     "title": "Recherche d'accords",
@@ -28,6 +29,7 @@
     },
     "addChord": "Ajouter un accord",
     "clearAll": "Tout effacer",
+    "removeChord": "Retirer {{chord}}",
     "compatibleLabel": "Tonalités et modes compatibles :",
     "noChordsSelected": "Aucun accord sélectionné"
   },

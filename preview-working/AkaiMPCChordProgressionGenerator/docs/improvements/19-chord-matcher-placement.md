@@ -105,7 +105,7 @@ flagged, those the grid happened to contain. Of 3 000 random sets of 1 to 8 chor
   that sound alike outside the progression. In Progression Palette Mode, the progression's pads must be those of the
   grid without entered chords: names, numerals and notes. In Scale Mode, the degree triads must stay.
 
-19 651 grids; the audit's run time goes from about 6 to about 20 seconds, half of it the second generation of D3.
+19 651 grids; the audit's run time goes from about 6 to about 16 seconds, 5 of them for the second generation of D3.
 
 ## 4. i18n
 
@@ -165,8 +165,8 @@ Measured with the method of §1, on the implementation:
     built before the styles act, saw it in the progression (3 grids over the catalogue);
   - Fm7 entered, or G♯6 which sounds it, took its own pad, and pad 7 stayed Fm so as not to repeat it (6 grids).
 
-  `00a81bc` changed the progression in 9 grids as well, by other routes, and in 5 of them the entered chord was not on
-  the grid at all. Now pad 7 is Fm7 in both cases, as without entered chords: Fm gets its own pad; Fm7 is flagged on
+  `00a81bc` changed the progression in 9 grids as well, by other routes; in 4 of them the entered chord was not flagged,
+  and in 2 of those 4 no pad sounded it. Now pad 7 is Fm7 in both cases, as without entered chords: Fm gets its own pad; Fm7 is flagged on
   pad 7 and needs none, so the rest of the grid is the grid without entered chords. Measured: 0 of 185 472 grids, in
   every style, have a progression other than without entered chords. Check V now asserts it; against `834dab9` it
   reports 7 grids.
