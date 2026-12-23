@@ -1,10 +1,10 @@
 # Improvement specifications - Chord Progression Generator
 
-Twenty specifications, one per improvement, each written to be handed to an
+Twenty-one specifications, one per improvement, each written to be handed to an
 implementing session on its own. This index fixes the order, the dependencies,
 the shared verification protocol and the recommended model for each.
 
-Status is recorded in each spec's header. Specs 00 to 11 and 13 to 19 are
+Status is recorded in each spec's header. Specs 00 to 11 and 13 to 20 are
 implemented; spec 12 is dropped. Specs 14 to 16 come from the review of the
 branch before merge; spec 15 was implemented with option B of its §6. Spec 17
 fixed a regression of spec 10 in Scale Mode's descriptions. Spec 18 was
@@ -12,7 +12,8 @@ written by the Cadenza fork ([liotier/cadenza-CPG](https://github.com/liotier/ca
 stores each palette once, in C, and needs every key to transpose it. Spec 19
 was specified with its implementation, after the Chord Matcher was tested in
 [liotier/Ouarpeggiator](https://github.com/liotier/Ouarpeggiator), which copies
-`generation.js`.
+`generation.js`. Spec 20 records two rules of theory that `app.js` had wrong, and
+moves them to the modules, where the audit can reach them.
 
 ## 1. Provenance
 
@@ -93,6 +94,7 @@ instrument, and the later specs rely on it.
 | 17 | [Scale Mode numerals and descriptions, and a plain-language chord phrase](17-scale-mode-numerals-and-descriptions.md) | defect, regression, feature | L | 13, 14, 15 | Opus 5.5 |
 | 18 | [Row 4 the same in every key](18-row4-key-invariance.md) | defect | S | 00, 03 | Sonnet 5.5 |
 | 19 | [Every Chord Matcher chord on the grid](19-chord-matcher-placement.md) | defect | M | 05, 15, 18 | - |
+| 20 | [Cadences and the tonic reference](20-cadences-and-tonic-reference.md) | defect | S | 02 | - |
 
 Sizes: S is under a day of a session's work with review, M one to two, L a
 multi-step job that should be reviewed at a checkpoint before it touches the

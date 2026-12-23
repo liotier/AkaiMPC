@@ -115,9 +115,10 @@ export function loadFromLocalStorage() {
  * @param {string} selectedProgression - Selected progression pattern
  * @param {boolean} isLeftHanded - Left-handed guitar mode
  * @param {string} genre - Genre the progression was chosen under (optional)
+ * @param {string} generationMode - Generation mode ('template' or 'scale')
  * @param {boolean} replaceState - Use replaceState instead of pushState
  */
-export function updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, genre = null, replaceState = true) {
+export function updateURL(selectedKey, selectedMode, selectedProgression, isLeftHanded, genre = null, generationMode = null, replaceState = true) {
     try {
         const params = new URLSearchParams();
         params.set('key', selectedKey);
@@ -125,6 +126,9 @@ export function updateURL(selectedKey, selectedMode, selectedProgression, isLeft
         params.set('progression', selectedProgression);
         if (genre) {
             params.set('genre', genre);
+        }
+        if (generationMode) {
+            params.set('generationMode', generationMode);
         }
         if (isLeftHanded) {
             params.set('leftHanded', 'true');
@@ -154,6 +158,7 @@ export function loadFromURL() {
         if (params.has('mode')) urlPreferences.mode = params.get('mode');
         if (params.has('progression')) urlPreferences.progression = params.get('progression');
         if (params.has('genre')) urlPreferences.genre = params.get('genre');
+        if (params.has('generationMode')) urlPreferences.generationMode = params.get('generationMode');
         if (params.has('leftHanded')) urlPreferences.leftHanded = params.get('leftHanded') === 'true';
 
         return sanitizePreferences(urlPreferences);
@@ -161,6 +166,26 @@ export function loadFromURL() {
         console.warn('Could not load from URL:', error);
         return null;
     }
+}
+
+/**
+ * The preferences to start with. An address with parameters says what grid to
+ * show, so it wins over what is stored, whole: a link without a genre or a
+ * generation mode gets their defaults, not the reader's last ones. The view
+ * and the left-handed diagrams are how this reader looks at a grid, not which
+ * grid it is; an address that does not mention them leaves them as stored.
+ * @returns {Object|null} Preferences object or null if there are none
+ */
+export function loadPreferences() {
+    const fromURL = loadFromURL();
+    const stored = loadFromLocalStorage();
+    if (!fromURL || !stored) return fromURL || stored;
+
+    const preferences = { ...fromURL };
+    for (const field of ['context', 'leftHanded']) {
+        if (preferences[field] === undefined && stored[field] !== undefined) preferences[field] = stored[field];
+    }
+    return preferences;
 }
 
 /**

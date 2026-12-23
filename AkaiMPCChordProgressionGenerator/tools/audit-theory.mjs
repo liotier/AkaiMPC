@@ -16,13 +16,13 @@
  * tools/build-pack.mjs use - over every progression template, in every key,
  * in every style, and every scale in every key, and assert machine-checkable
  * invariants against every pad: 13,248 variants and 211,968 pads, plus 6,528
- * Scale Mode pads. The checks are lettered A to U; each one's comment says what
+ * Scale Mode pads. The checks are lettered A to X; each one's comment says what
  * it guards and which spec in docs/improvements/ introduced it.
  */
 
 import { readFileSync } from 'node:fs';
-import { progressions, modes, keys, CHORD_INTERVALS, CHORD_DEGREES, CHORD_NAME_SUFFIX, CHORD_TYPE_DISPLAY, buildChordRaw, buildChord, getKeyOffset, getHarmonyPitchClasses, resolveTemplate, parseRomanStem, getRomanSuffix, pcSignature, parseProgression, templateTonality, templateSpelling, spellChord, chordRoleKey, chordPhraseKeys, TEMPLATE_SEPARATOR as CHORD_SEPARATOR, MATCHER_QUALITY_TYPES, degreeSemitones as rootSemitones, getScaleTriad } from '../modules/musicTheory.js';
-import { generateVariant, generateScaleExploration, VARIANT_STYLES, ROW4_CATEGORIES, determineChordFunction, analyzeExistingChords, scoreCandidate, NOTE_PITCH_CLASSES as MATCHER_NOTES, requiredChord, isKeyModeCompatible } from '../modules/generation.js';
+import { progressions, modes, keys, CHORD_INTERVALS, CHORD_DEGREES, CHORD_NAME_SUFFIX, CHORD_TYPE_DISPLAY, buildChordRaw, buildChord, getKeyOffset, getHarmonyPitchClasses, resolveTemplate, parseRomanStem, getRomanSuffix, pcSignature, parseProgression, templateTonality, templateSpelling, spellChord, chordRoleKey, chordPhraseKeys, TEMPLATE_SEPARATOR as CHORD_SEPARATOR, MATCHER_QUALITY_TYPES, degreeSemitones as rootSemitones, getScaleTriad, detectCadence } from '../modules/musicTheory.js';
+import { generateVariant, generateScaleExploration, VARIANT_STYLES, ROW4_CATEGORIES, determineChordFunction, analyzeExistingChords, scoreCandidate, NOTE_PITCH_CLASSES as MATCHER_NOTES, requiredChord, isKeyModeCompatible, tonicPad } from '../modules/generation.js';
 
 const NOTE_PITCH_CLASSES = { C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, 'E#': 5, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11, Fb: 4 };
 const DEGREE_SEMITONES = { I: 0, II: 2, III: 4, IV: 5, V: 7, VI: 9, VII: 11 };
@@ -353,6 +353,35 @@ for (const [numeral, expected] of FUNCTION_TABLE) {
     if (got !== expected) report('N row-4 classifier disagrees with its table', `${numeral}: ${got}, expected ${expected}`);
 }
 
+// W: the cadence shown on a card (docs/improvements/20-cadences-and-tonic-reference.md).
+// The detector once looked for a V in the numeral's text, so IV → I, ♭VII → I and
+// iv → I were all "Authentic (V→I)", and it compared upper-cased numerals, so
+// V → i was too. Static, like N: the endings the catalogue has, and those that
+// form none of the seven cadences however much they resemble one.
+const CADENCE_TABLE = [
+    ['ii—V—I', 'authentic'], ['ii7—V7—IM7', 'authentic'], ['i—iv—V—i', 'authenticMinor'],
+    ['I—IV—I', 'plagal'], ['I7—IV7—I7', 'plagal'], ['i—iv—i', 'plagal'], ['i—IV—i', 'plagal'],
+    ['I—♭VII—I', 'backdoor'], ['I7—♭VII7—I7', 'backdoor'], ['I—iv—I', 'backdoor'],
+    ['I—IV—V—vi', 'deceptive'], ['I—V', 'half'], ['ii7—V7', 'half'], ['I—V/V—V', 'half'], ['i—♭VI—V', 'half'],
+    ['i—iv—V—I', 'picardy'], ['i—iv—I', 'picardy'],
+    ['i—v—i', null], ['iv—v', null], ['i—♭VII—i', null], ['i—♭II—i', null], ['ii7—♭II7—IM7', null], ['I—♭VI—I', null],
+    ['I—V/vi—vi', null], ['i—V—♭VI', null], ['I—V—IV', null], ['12-bar-blues', null]
+];
+for (const [progression, expected] of CADENCE_TABLE) {
+    const got = detectCadence(progression);
+    if (got !== expected) report('W cadence disagrees with its table', `${progression}: ${got}, expected ${expected}`);
+}
+
+// X: the pad the others are coloured against is the tonic whenever the grid has
+// one. "Starts with an I and has no V" also let ii and iii through, in 21 of the
+// 184 templates. tonicPad() reads numerals; the check reads what the pads are.
+function checkTonicPad(pads, label) {
+    const isTonic = pad => pad.degree.step === 1 && pad.degree.alteration === 0 && !pad.romanNumeral.includes('/');
+    const reference = tonicPad(pads);
+    const first = pads.find(isTonic);
+    if (reference !== (first || pads[0])) report('X the colour reference is not the tonic', `${label}: ${reference?.romanNumeral}, expected ${(first || pads[0]).romanNumeral}`);
+}
+
 // The 'hasSubdominant' flag is read from the classifier, so a chord whose numeral
 // merely contains 'ii' (iii, vii°) is not a subdominant presence.
 for (const [numerals, expected] of [[['I', 'iii', 'vii°'], false], [['I', 'IV'], true], [['I', 'ii7'], true], [['I', '♭VII'], true]]) {
@@ -558,6 +587,8 @@ for (const key of keys) {
                         if (foreign) report('I minor palette offers a chord foreign to the key', `${where} pad${i + 5} ${pad.chordName} [${pad.romanNumeral}]`);
                     });
                 }
+
+                checkTonicPad(variant.pads, where);
 
                 const seenRomanNumerals = new Map();
                 const seenPitchClassSets = new Map();
