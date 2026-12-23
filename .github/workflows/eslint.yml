@@ -38,7 +38,7 @@ jobs:
       - name: Run ESLint
         env:
           SARIF_ESLINT_IGNORE_SUPPRESSED: "true"
-        run: npx eslint .
+        run: ./node_modules/.bin/eslint .
           --config .eslintrc
           --ext .js,.mjs
           --format @microsoft/eslint-formatter-sarif
