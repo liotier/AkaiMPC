@@ -37,6 +37,22 @@ menu and icon button has a name that a screen reader can read, in the six
 languages, and the pads can be reached with Tab, travelled with the arrows and
 played with Enter or Space.
 
+**The interface keeps your language.** The English file, loaded as a fallback,
+could be recorded as your choice: a page set to German opened in English on the
+next visit but one. A first visit now follows your browser's language when it is
+one of the six, as was always intended, and a language file that fails to load
+leaves you with English rather than with a page that never starts.
+
+**Less movement for those who ask for it.** The generator and the Finder honour
+the "reduce motion" setting of your system.
+
+### Chord Progression Finder
+
+**"Play" lights up the pads it plays.** It lit those of the first card, whichever
+card was playing. The filters have names that a screen reader can read, the drop
+zone opens with the keyboard, and the name of a file exported with a filter such
+as I-♭VII-IV-I holds the whole pattern instead of its beginning.
+
 ## 2026-12-17
 
 ### Chord Progression Generator
