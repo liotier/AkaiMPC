@@ -177,7 +177,7 @@ export function getGuitarChord(pad) {
     let rootPitchClass = rootMatch ? ROOT_PITCH_CLASSES[rootMatch[0]] : undefined;
     if (rootPitchClass === undefined) {
         // No usable name: fall back to the lowest sounding note
-        rootPitchClass = pad.notes && pad.notes.length ? ((pad.notes[0] % 12) + 12) % 12 : 0;
+        rootPitchClass = pad.notes?.length ? ((pad.notes[0] % 12) + 12) % 12 : 0;
     }
 
     const lookupKey = LOOKUP_KEYS[rootPitchClass];

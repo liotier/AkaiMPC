@@ -38,9 +38,10 @@ const fail = (message) => problems.push(message);
 // Load
 // ---------------------------------------------------------------------------
 
+const alphabetical = (a, b) => a.localeCompare(b);
 const localeFiles = readdirSync(LOCALES_DIR)
     .filter(name => name.endsWith('.json'))
-    .sort();
+    .sort(alphabetical);
 
 const locales = {};
 for (const file of localeFiles) {
@@ -87,8 +88,8 @@ for (const [code, keyed] of Object.entries(flat)) {
     if (code === SOURCE_LANG) continue;
     const keys = new Set(Object.keys(keyed));
 
-    const missing = [...sourceKeys].filter(key => !keys.has(key)).sort();
-    const extra = [...keys].filter(key => !sourceKeys.has(key)).sort();
+    const missing = [...sourceKeys].filter(key => !keys.has(key)).sort(alphabetical);
+    const extra = [...keys].filter(key => !sourceKeys.has(key)).sort(alphabetical);
 
     if (missing.length) {
         fail(`${code}.json is missing ${missing.length} key(s) present in ${SOURCE_LANG}.json:\n` +
@@ -108,7 +109,7 @@ for (const [code, keyed] of Object.entries(flat)) {
     const blank = Object.entries(keyed)
         .filter(([, value]) => typeof value !== 'string' || value.trim() === '')
         .map(([key]) => key)
-        .sort();
+        .sort(alphabetical);
     if (blank.length) {
         fail(`${code}.json has ${blank.length} blank or non-string value(s):\n` +
              blank.map(key => `      ${key}`).join('\n'));
@@ -140,7 +141,7 @@ for (const [category, list] of Object.entries(progressions)) {
     }
 }
 
-const missingForData = [...expected].filter(key => !inSource(key)).sort();
+const missingForData = [...expected].filter(key => !inSource(key)).sort(alphabetical);
 if (missingForData.length) {
     fail(`${SOURCE_LANG}.json has no entry for ${missingForData.length} item(s) that musicTheory.js offers:\n` +
          missingForData.map(key => `      ${key}`).join('\n'));
@@ -152,7 +153,7 @@ if (missingForData.length) {
 const stale = [...sourceKeys]
     .filter(key => key.startsWith('modes.') || key.startsWith('progressions.'))
     .filter(key => !expected.has(key) && !expectedPrefixes.some(prefix => key.startsWith(prefix)))
-    .sort();
+    .sort(alphabetical);
 if (stale.length) {
     fail(`${SOURCE_LANG}.json describes ${stale.length} scale(s)/progression(s) that musicTheory.js no longer offers:\n` +
          stale.map(key => `      ${key}`).join('\n'));
@@ -161,7 +162,7 @@ if (stale.length) {
 const staleCategories = [...sourceKeys]
     .filter(key => key.startsWith('modeCategories.') || key.startsWith('progressionCategories.'))
     .filter(key => !expected.has(key))
-    .sort();
+    .sort(alphabetical);
 if (staleCategories.length) {
     fail(`${SOURCE_LANG}.json names ${staleCategories.length} category/categories that musicTheory.js no longer offers:\n` +
          staleCategories.map(key => `      ${key}`).join('\n'));
@@ -216,7 +217,7 @@ for (const file of collectSources(ROOT)) {
 
 const unresolved = [...referenced.entries()]
     .filter(([key]) => !inSource(key))
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => alphabetical(a, b));
 if (unresolved.length) {
     fail(`The code asks for ${unresolved.length} key(s) that ${SOURCE_LANG}.json does not define:\n` +
          unresolved.map(([key, files]) => `      ${key}   (${[...files].join(', ')})`).join('\n'));
@@ -231,7 +232,7 @@ const DYNAMIC_PREFIXES = ['modes.', 'modeCategories.', 'progressions.', 'progres
 const unused = [...sourceKeys]
     .filter(key => !referenced.has(key))
     .filter(key => !DYNAMIC_PREFIXES.some(prefix => key.startsWith(prefix)))
-    .sort();
+    .sort(alphabetical);
 if (unused.length) {
     notes.push(`${unused.length} key(s) in ${SOURCE_LANG}.json are not referenced by any literal lookup:\n` +
                unused.map(key => `      ${key}`).join('\n'));
@@ -241,7 +242,7 @@ if (unused.length) {
 // Report
 // ---------------------------------------------------------------------------
 
-const languages = Object.keys(locales).sort();
+const languages = Object.keys(locales).sort(alphabetical);
 console.log(`Checked ${languages.length} language(s) [${languages.join(', ')}], ` +
             `${sourceKeys.size} keys each, against ` +
             `${Object.values(modes).flat().length} scales and ` +

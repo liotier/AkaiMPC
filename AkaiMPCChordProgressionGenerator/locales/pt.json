@@ -58,6 +58,7 @@
     "printAll": "Imprimir todas as progressões",
     "bulkCatalogHint": "Progressões personalizadas sob demanda não é bem sua praia? Prefere vasculhar centenas de arquivos? Aí está -",
     "bulkCatalogDownloadLink": "baixe toda progressão que este gerador pode criar, pronta",
+    "bulkCatalogMidiDownloadLink": "baixe em MIDI toda progressão que este gerador pode criar, pronta",
     "bulkCatalogProgressionsDetail": "(tom de Dó - o Pad Perform transpõe na importação).",
     "bulkCatalogMidiDetail": "(as doze tonalidades)."
   },
@@ -157,7 +158,8 @@
   },
   "errors": {
     "generateFirst": "Gere algumas progressões primeiro",
-    "midiExportFailed": "A exportação MIDI falhou. Tente novamente."
+    "midiExportFailed": "A exportação MIDI falhou. Tente novamente.",
+    "exportFailed": "A exportação falhou. Tente novamente."
   },
   "messages": {
     "noCompatibleKeysFound": "Nenhuma tonalidade compatível. Tente menos acordes ou acordes diferentes.",

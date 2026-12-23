@@ -31,9 +31,9 @@ function sanitizePreferences(preferences) {
     if (VALID_MODES.has(preferences.mode)) clean.mode = preferences.mode;
     if (VALID_PROGRESSIONS.has(preferences.progression)) clean.progression = preferences.progression;
     // A genre is kept only alongside a progression that genre actually lists.
-    // hasOwnProperty, not `in`: 'constructor' or '__proto__' must not pass.
+    // hasOwn, not `in`: 'constructor' or '__proto__' must not pass.
     if (clean.progression && typeof preferences.genre === 'string' &&
-        Object.prototype.hasOwnProperty.call(progressions, preferences.genre) &&
+        Object.hasOwn(progressions, preferences.genre) &&
         progressions[preferences.genre].some(progression => progression.value === clean.progression)) {
         clean.genre = preferences.genre;
     }
@@ -211,6 +211,11 @@ export function selectProgressionOption(select, value, genre = null) {
     return match.dataset.category || null;
 }
 
+function setControl(id, property, value) {
+    const control = document.getElementById(id);
+    if (control) control[property] = value;
+}
+
 /**
  * Apply preferences to UI elements
  * @param {Object} preferences - Preferences object
@@ -219,43 +224,36 @@ export function selectProgressionOption(select, value, genre = null) {
 export function applyPreferences(preferences) {
     if (!preferences) return null;
 
+    const { key, mode, progression, genre, leftHanded, context, generationMode } = preferences;
     const result = {};
 
     try {
-        if (preferences.key) {
-            result.key = preferences.key;
-            const keySelect = document.getElementById('keySelect');
-            if (keySelect) keySelect.value = preferences.key;
+        if (key) {
+            result.key = key;
+            setControl('keySelect', 'value', key);
         }
 
-        if (preferences.mode) {
-            result.mode = preferences.mode;
-            const modeSelect = document.getElementById('modeSelect');
-            if (modeSelect) modeSelect.value = preferences.mode;
+        if (mode) {
+            result.mode = mode;
+            setControl('modeSelect', 'value', mode);
         }
 
-        if (preferences.progression) {
-            result.progression = preferences.progression;
-            if (preferences.genre) result.genre = preferences.genre;
+        if (progression) {
+            result.progression = progression;
+            if (genre) result.genre = genre;
             const progressionSelect = document.getElementById('progressionSelect');
-            if (progressionSelect) selectProgressionOption(progressionSelect, preferences.progression, preferences.genre);
+            if (progressionSelect) selectProgressionOption(progressionSelect, progression, genre);
         }
 
-        if (preferences.leftHanded !== undefined) {
-            result.leftHanded = preferences.leftHanded;
-            const leftHandedCheckbox = document.getElementById('leftHandedCheckbox');
-            if (leftHandedCheckbox) leftHandedCheckbox.checked = preferences.leftHanded;
+        if (leftHanded !== undefined) {
+            result.leftHanded = leftHanded;
+            setControl('leftHandedCheckbox', 'checked', leftHanded);
         }
 
-        // Context is handled separately in app.js via switchContext()
-        if (preferences.context) {
-            result.context = preferences.context;
-        }
-
-        // Generation mode is handled separately via switchGenerationMode()
-        if (preferences.generationMode) {
-            result.generationMode = preferences.generationMode;
-        }
+        // Handled separately in app.js, via switchContext() and
+        // switchGenerationMode()
+        if (context) result.context = context;
+        if (generationMode) result.generationMode = generationMode;
 
         return result;
     } catch (error) {

@@ -107,7 +107,7 @@ function romanNumeralRootPc(romanNumeral) {
         return (num === null || den === null) ? null : (num + den) % 12;
     }
     const parsed = parseRomanStem(romanNumeral);
-    if (!parsed || parsed.degree === null) return null;
+    if (!parsed?.degree) return null;
     const base = DEGREE_SEMITONES[parsed.degree];
     let accidental = 0;
     for (const ch of parsed.accidentals) accidental += (ch === '♭' || ch === 'b') ? -1 : 1;
@@ -154,7 +154,7 @@ let variantCount = 0, padCount = 0;
 for (const [category, list] of Object.entries(progressions)) {
     for (const template of list) {
         const resolved = resolveTemplate(template.value, category);
-        if (!resolved || resolved.template !== template || resolved.category !== category) {
+        if (resolved?.template !== template || resolved.category !== category) {
             report('L template does not resolve to its own entry', `${category} | ${template.value} -> ${resolved ? resolved.category : 'nothing'}`);
         }
     }
@@ -422,7 +422,7 @@ function degreeSemitones(degree) {
     }
     return DEGREE_SEMITONES_S1[degree];
 }
-const degreeNumber = degree => Number(/\d+$/.exec(degree)[0]);
+const degreeNumber = degree => Number(degree.replace(/^[b#]+/, ''));
 for (const [type, intervals] of Object.entries(CHORD_INTERVALS)) {
     const degrees = CHORD_DEGREES[type];
     if (!degrees) { report('S1 chord type has no CHORD_DEGREES row', type); continue; }
@@ -482,7 +482,7 @@ function checkSpelling(pad, label, keyScalePitchClasses) {
     const spelling = pad.spelling;
     if (!spelling || typeof spelling.root !== 'string' || !Array.isArray(spelling.notes)) { report('S3 pad has no spelling', label); return; }
     const root = parseSpelledNote(spelling.root);
-    if (!root || root.midi !== null) { report('S3 spelled root is not a note name', `${label} root=${JSON.stringify(spelling.root)}`); return; }
+    if (root?.midi !== null) { report('S3 spelled root is not a note name', `${label} root=${JSON.stringify(spelling.root)}`); return; }
     if (pad.chordName !== spelling.root + CHORD_NAME_SUFFIX[pad.chordType]) report('S3 chord name is not the spelled root and its suffix', `${label} root=${spelling.root}`);
     if (Math.abs(root.accidental) > 1) report('S3 root carries a double accidental', `${label} root=${spelling.root}`);
     if (AWKWARD_ROOTS.has(spelling.root) && !keyScalePitchClasses.has(root.pitchClass)) report('S3 root outside the key is E#, B#, Cb or Fb', `${label} root=${spelling.root}`);
@@ -491,7 +491,7 @@ function checkSpelling(pad, label, keyScalePitchClasses) {
     const degrees = CHORD_DEGREES[pad.chordType] || [];
     spelling.notes.forEach((name, i) => {
         const note = parseSpelledNote(name);
-        if (!note || note.midi === null) { report('S3 spelled note is not a note name with an octave', `${label} ${JSON.stringify(name)}`); return; }
+        if (typeof note?.midi !== 'number') { report('S3 spelled note is not a note name with an octave', `${label} ${JSON.stringify(name)}`); return; }
         if (note.midi !== pad.notes[i]) { report('S3 spelled note does not sound the pad note', `${label} ${name} for MIDI ${pad.notes[i]}`); return; }
         const degree = degrees.find(d => (root.pitchClass + degreeSemitones(d)) % 12 === note.pitchClass);
         if (!degree) { report('S3 spelled note is no degree of the chord', `${label} ${name}`); return; }
@@ -541,9 +541,91 @@ function checkSpelling(pad, label, keyScalePitchClasses) {
     ];
     for (const [key, tonality, numeral, type, offset, expected] of TONE_EXAMPLES) {
         const notes = buildChord(offset, type, getKeyOffset(key));
-        const got = spellChord(templateSpelling(key, tonality), { romanNumeral: numeral }, type, notes).notes.map(name => name.replace(/-?\d+$/, '')).join(' ');
+        const got = spellChord(templateSpelling(key, tonality), { romanNumeral: numeral }, type, notes).notes.map(name => /^[^\d-]*/.exec(name)[0]).join(' ');
         if (got !== expected) report('S4 spelling example', `${type} on ${numeral} in ${key} ${tonality}: ${got}, expected ${expected}`);
     }
+}
+
+// A: false when the pad is too malformed for the other checks.
+function checkStructure(pad, label) {
+    if (!pad.notes || pad.notes.length === 0) { report('A structural: empty notes', label); return false; }
+    if (pad.notes.some(n => n < 0 || n > 127)) report('A structural: MIDI note out of range', `${label} ${pad.notes.join(',')}`);
+    if (!pad.chordName) { report('A structural: empty chord name', label); return false; }
+    if (!CHORD_INTERVALS[pad.chordType]) { report('A structural: unknown chordType', `${label} type=${pad.chordType}`); return false; }
+    return true;
+}
+
+// R: a pad describes what it is (docs/improvements/14-pad-descriptions-and-analysis.md).
+// The generic "Borrowed chord" and "Harmonic color" texts once stood in
+// for the line cliché's i♯5, the tritone substitute and the leading-tone
+// chord of V.
+function checkDescription(pad, label, template) {
+    const roleKey = chordRoleKey(pad.romanNumeral, pad.chordType, templateTonality(template), hasEnglishKey);
+    if (roleKey === 'chordRoles.borrowed' || roleKey === 'chordRoles.default') report('R pad falls back to a generic description', `${label} -> ${roleKey}`);
+    else if (!hasEnglishKey(roleKey)) report('R pad description key missing from en.json', `${label} -> ${roleKey}`);
+    checkPhrase(pad, label);
+}
+
+// B, C, D, E and K: the pad's name, numeral, type and notes agree
+function checkChord(pad, parsed, label, keyPc) {
+    // B: sounding chord contains every pitch class its type requires
+    const expected = pitchClasses(buildChordRaw(60 + parsed.rootPc, pad.chordType));
+    if (!setsEqual(pitchClasses(pad.notes), expected)) {
+        report('B sounding chord misses a required pitch class', `${label} ${pad.notes.join(',')}`);
+    }
+    // C: chord name's suffix matches its chordType
+    if (parsed.type === null) report('C chord-name suffix not in CHORD_NAME_SUFFIX', `${label} suffix=${JSON.stringify(parsed.suffix)}`);
+    else if (CHORD_NAME_SUFFIX[pad.chordType] !== parsed.suffix) report('C chord name disagrees with chordType', `${label} type=${pad.chordType}`);
+    // D: roman numeral root matches chord root
+    const romanPc = romanNumeralRootPc(pad.romanNumeral);
+    if (romanPc !== null && (keyPc + romanPc) % 12 !== parsed.rootPc) {
+        report('D roman numeral root != chord root', label);
+    }
+    // E: roman numeral quality matches chord quality
+    const romanQ = romanNumeralQuality(pad.romanNumeral);
+    const chordQ = chordTypeQuality(pad.chordType);
+    if (romanQ && chordQ && romanQ !== chordQ && chordQ !== 'sus') {
+        report('E roman numeral quality != chord quality', `${label} numeral=${romanQ} chord=${chordQ}`);
+    }
+    checkNumeralSuffix(pad, label);
+}
+
+// K: the roman numeral carries exactly its chord type's suffix. The
+// Jazz seventh-upgrade once appended the new suffix to a numeral that
+// already had one: i99, Isus4sus4, vii°ø7. The chord underneath was
+// right, which is why D and E cannot see it. The suffix is what sits
+// between the stem and a slash; the augmented sixths and SubV7 are
+// fixed strings, exempt as they are in D and E.
+function checkNumeralSuffix(pad, label) {
+    if (AUGMENTED_SIXTH_STEMS.has(pad.romanNumeral) || pad.romanNumeral === 'SubV7') return;
+    const head = pad.romanNumeral.split('/')[0];
+    const parsedNumeral = parseRomanStem(head);
+    const suffix = parsedNumeral ? head.slice(parsedNumeral.accidentals.length + parsedNumeral.stem.length) : null;
+    if (suffix !== getRomanSuffix(pad.chordType)) {
+        report('K roman numeral suffix != chord type suffix', `${label} suffix=${JSON.stringify(suffix)} expected=${JSON.stringify(getRomanSuffix(pad.chordType))}`);
+    }
+}
+
+// F and G: two pads of one grid that sound the same, or read the same. `seen`
+// holds the pads met so far by sound and by numeral.
+function checkRepeats(pads, i, label, seen) {
+    const pad = pads[i];
+    // Only two progression chords may repeat: a template may do so on purpose
+    const repeats = j => j !== undefined && !(pad.isProgressionChord && pads[j].isProgressionChord);
+
+    // F: two pads sounding the same chord. A pad spent twice on one
+    // sonority leaves a grid of fifteen, whatever the labels say, and
+    // a whitelist of "functional twins" is what let the count drift
+    // unnoticed (docs/improvements/05-duplicate-sounding-pads.md).
+    const signature = pcSignature(pad.notes);
+    const twin = seen.sounds.get(signature);
+    if (repeats(twin)) report('F two pads sound the same chord', `${label} == pad${twin + 1} ${pads[twin].chordName} [${pads[twin].romanNumeral}]`);
+    if (twin === undefined) seen.sounds.set(signature, i);
+
+    // G: duplicate roman numeral within one variant
+    const namesake = seen.numerals.get(pad.romanNumeral);
+    if (repeats(namesake)) report('G duplicate roman numeral outside the progression', `${label} == pad${namesake + 1}`);
+    if (namesake === undefined) seen.numerals.set(pad.romanNumeral, i);
 }
 
 // Natural minor, harmonic minor and Dorian together, above the tonic (check I)
@@ -590,37 +672,17 @@ for (const key of keys) {
 
                 checkTonicPad(variant.pads, where);
 
-                const seenRomanNumerals = new Map();
-                const seenPitchClassSets = new Map();
+                const seen = { numerals: new Map(), sounds: new Map() };
 
                 variant.pads.forEach((pad, i) => {
                     padCount++;
                     const label = `${where} pad${i + 1} ${pad.chordName} [${pad.romanNumeral}]`;
-
-                    if (!pad.notes || pad.notes.length === 0) { report('A structural: empty notes', label); return; }
-                    if (pad.notes.some(n => n < 0 || n > 127)) report('A structural: MIDI note out of range', `${label} ${pad.notes.join(',')}`);
-                    if (!pad.chordName) { report('A structural: empty chord name', label); return; }
-                    if (!CHORD_INTERVALS[pad.chordType]) { report('A structural: unknown chordType', `${label} type=${pad.chordType}`); return; }
-
-                    // R: a pad describes what it is (docs/improvements/14-pad-descriptions-and-analysis.md).
-                    // The generic "Borrowed chord" and "Harmonic color" texts once stood in
-                    // for the line cliché's i♯5, the tritone substitute and the leading-tone
-                    // chord of V. Descriptions do not depend on the key, so C is enough.
-                    if (key === 'C') {
-                        const roleKey = chordRoleKey(pad.romanNumeral, pad.chordType, templateTonality(template), hasEnglishKey);
-                        if (roleKey === 'chordRoles.borrowed' || roleKey === 'chordRoles.default') report('R pad falls back to a generic description', `${label} -> ${roleKey}`);
-                        else if (!hasEnglishKey(roleKey)) report('R pad description key missing from en.json', `${label} -> ${roleKey}`);
-                        checkPhrase(pad, label);
-                    }
+                    if (!checkStructure(pad, label)) return;
+                    // Descriptions do not depend on the key, so C is enough
+                    if (key === 'C') checkDescription(pad, label, template);
 
                     const parsed = parseChordName(pad.chordName);
                     if (!parsed) { report('C unparseable chord name', label); return; }
-
-                    // B: sounding chord contains every pitch class its type requires
-                    const expected = pitchClasses(buildChordRaw(60 + parsed.rootPc, pad.chordType));
-                    if (!setsEqual(pitchClasses(pad.notes), expected)) {
-                        report('B sounding chord misses a required pitch class', `${label} ${pad.notes.join(',')}`);
-                    }
 
                     // S2: a root that is a note of the template's scale is spelled as
                     // the table of §3.2 spells it. S3: see checkSpelling().
@@ -629,67 +691,41 @@ for (const key of keys) {
                     }
                     checkSpelling(pad, label, templateScalePitchClasses);
 
-                    // C: chord name's suffix matches its chordType
-                    if (parsed.type === null) report('C chord-name suffix not in CHORD_NAME_SUFFIX', `${label} suffix=${JSON.stringify(parsed.suffix)}`);
-                    else if (CHORD_NAME_SUFFIX[pad.chordType] !== parsed.suffix) report('C chord name disagrees with chordType', `${label} type=${pad.chordType}`);
-
-                    // D: roman numeral root matches chord root
-                    const romanPc = romanNumeralRootPc(pad.romanNumeral);
-                    if (romanPc !== null && (keyPc + romanPc) % 12 !== parsed.rootPc) {
-                        report('D roman numeral root != chord root', label);
-                    }
-
-                    // E: roman numeral quality matches chord quality
-                    const romanQ = romanNumeralQuality(pad.romanNumeral);
-                    const chordQ = chordTypeQuality(pad.chordType);
-                    if (romanQ && chordQ && romanQ !== chordQ && chordQ !== 'sus') {
-                        report('E roman numeral quality != chord quality', `${label} numeral=${romanQ} chord=${chordQ}`);
-                    }
-
-                    // F: two pads sounding the same chord. A pad spent twice on one
-                    // sonority leaves a grid of fifteen, whatever the labels say, and
-                    // a whitelist of "functional twins" is what let the count drift
-                    // unnoticed (docs/improvements/05-duplicate-sounding-pads.md). Only
-                    // two progression chords may share a sound: a template may repeat
-                    // a chord on purpose.
-                    const signature = pcSignature(pad.notes);
-                    if (seenPitchClassSets.has(signature)) {
-                        const j = seenPitchClassSets.get(signature);
-                        const bothInProgression = pad.isProgressionChord && variant.pads[j].isProgressionChord;
-                        if (!bothInProgression) {
-                            report('F two pads sound the same chord', `${label} == pad${j + 1} ${variant.pads[j].chordName} [${variant.pads[j].romanNumeral}]`);
-                        }
-                    } else {
-                        seenPitchClassSets.set(signature, i);
-                    }
-
-                    // K: the roman numeral carries exactly its chord type's suffix. The
-                    // Jazz seventh-upgrade once appended the new suffix to a numeral that
-                    // already had one: i99, Isus4sus4, vii°ø7. The chord underneath was
-                    // right, which is why D and E cannot see it. The suffix is what sits
-                    // between the stem and a slash; the augmented sixths and SubV7 are
-                    // fixed strings, exempt as they are in D and E.
-                    if (!AUGMENTED_SIXTH_STEMS.has(pad.romanNumeral) && pad.romanNumeral !== 'SubV7') {
-                        const head = pad.romanNumeral.split('/')[0];
-                        const parsedNumeral = parseRomanStem(head);
-                        const suffix = parsedNumeral ? head.slice(parsedNumeral.accidentals.length + parsedNumeral.stem.length) : null;
-                        if (suffix !== getRomanSuffix(pad.chordType)) {
-                            report('K roman numeral suffix != chord type suffix', `${label} suffix=${JSON.stringify(suffix)} expected=${JSON.stringify(getRomanSuffix(pad.chordType))}`);
-                        }
-                    }
-
-                    // G: duplicate roman numeral within one variant
-                    if (seenRomanNumerals.has(pad.romanNumeral)) {
-                        const j = seenRomanNumerals.get(pad.romanNumeral);
-                        const bothInProgression = pad.isProgressionChord && variant.pads[j].isProgressionChord;
-                        if (!bothInProgression) report('G duplicate roman numeral outside the progression', `${label} == pad${j + 1}`);
-                    } else {
-                        seenRomanNumerals.set(pad.romanNumeral, i);
-                    }
+                    checkChord(pad, parsed, label, keyPc);
+                    checkRepeats(variant.pads, i, label, seen);
                 });
             }
         }
     }
+}
+
+// R in Scale Mode (docs/improvements/17-scale-mode-numerals-and-descriptions.md).
+// Only Major and Minor are keys and read the numeral texts; any other
+// scale reads its chord type's or family's. A numeral text once gave
+// natural minor's E♭ "a major chord a major third above the tonic".
+function checkScaleDescription(pad, label, tonality) {
+    const roleKey = chordRoleKey(pad.romanNumeral, pad.chordType, tonality, hasEnglishKey);
+    if (roleKey === 'chordRoles.borrowed' || roleKey === 'chordRoles.default') report('R Scale Mode pad falls back to a generic description', `${label} -> ${roleKey}`);
+    else if (!tonality && !TYPE_AND_FAMILY_ROLE.test(roleKey)) report('R Scale Mode pad outside Major and Minor reads a numeral text', `${label} -> ${roleKey}`);
+    else if (!hasEnglishKey(roleKey)) report('R pad description key missing from en.json', `${label} -> ${roleKey}`);
+}
+
+// T: numerals follow the parallel-major convention, read from the scale
+// spelled in C: the same in every key, the root's own letter degree, and
+// never one numeral for two roots. Positional numerals once named
+// Pentatonic Major's G 'IV' and a diminished scale's eighth note 'I'.
+function checkScaleNumeral(pad, label, { key, numeralInC, rootsByStem }) {
+    if (pad.romanNumeral !== numeralInC) report('T Scale Mode numeral differs from the same pad in C', `${label} vs ${numeralInC}`);
+    const stem = /^([♭♯]*)([ivIV]+)/.exec(pad.romanNumeral);
+    if (!stem) { report('T Scale Mode numeral has no stem', label); return; }
+    if (key === 'C') {
+        const root = NOTE_PITCH_CLASSES[pad.spelling.root] === undefined ? null : pad.spelling.root;
+        const expected = root && (ALTERATION_SIGN[root.slice(1)] ?? null) + ROMAN_BY_LETTER[root[0]];
+        if (expected !== stem[1] + stem[2].toUpperCase()) report('T Scale Mode numeral is not its root\'s degree in C', `${label} root=${pad.spelling.root}`);
+    }
+    const stemKey = stem[1] + stem[2].toUpperCase();
+    if (rootsByStem.has(stemKey) && rootsByStem.get(stemKey) !== pad.spelling.root) report('T two roots share a numeral in one grid', `${label} and ${rootsByStem.get(stemKey)}`);
+    rootsByStem.set(stemKey, pad.spelling.root);
 }
 
 // S3 over Scale Mode: every scale in every key. The key's scale is the one its
@@ -713,30 +749,9 @@ for (const key of keys) {
                 scalePadCount++;
                 const label = `${key} ${mode} pad${i + 1} ${pad.chordName} [${pad.romanNumeral}]`;
                 checkSpelling(pad, label, keyScalePitchClasses);
-                // R in Scale Mode (docs/improvements/17-scale-mode-numerals-and-descriptions.md).
-                // Only Major and Minor are keys and read the numeral texts; any other
-                // scale reads its chord type's or family's. A numeral text once gave
-                // natural minor's E♭ "a major chord a major third above the tonic".
-                const roleKey = chordRoleKey(pad.romanNumeral, pad.chordType, exploration.tonality, hasEnglishKey);
-                if (roleKey === 'chordRoles.borrowed' || roleKey === 'chordRoles.default') report('R Scale Mode pad falls back to a generic description', `${label} -> ${roleKey}`);
-                else if (!exploration.tonality && !TYPE_AND_FAMILY_ROLE.test(roleKey)) report('R Scale Mode pad outside Major and Minor reads a numeral text', `${label} -> ${roleKey}`);
-                else if (!hasEnglishKey(roleKey)) report('R pad description key missing from en.json', `${label} -> ${roleKey}`);
+                checkScaleDescription(pad, label, exploration.tonality);
                 if (key === 'C') checkPhrase(pad, label);
-                // T: numerals follow the parallel-major convention, read from the scale
-                // spelled in C: the same in every key, the root's own letter degree, and
-                // never one numeral for two roots. Positional numerals once named
-                // Pentatonic Major's G 'IV' and a diminished scale's eighth note 'I'.
-                if (pad.romanNumeral !== numeralsInC[i]) report('T Scale Mode numeral differs from the same pad in C', `${label} vs ${numeralsInC[i]}`);
-                const stem = /^([♭♯]*)([ivIV]+)/.exec(pad.romanNumeral);
-                if (!stem) { report('T Scale Mode numeral has no stem', label); return; }
-                if (key === 'C') {
-                    const root = NOTE_PITCH_CLASSES[pad.spelling.root] !== undefined ? pad.spelling.root : null;
-                    const expected = root && (ALTERATION_SIGN[root.slice(1)] ?? null) + ROMAN_BY_LETTER[root[0]];
-                    if (expected !== stem[1] + stem[2].toUpperCase()) report('T Scale Mode numeral is not its root\'s degree in C', `${label} root=${pad.spelling.root}`);
-                }
-                const stemKey = stem[1] + stem[2].toUpperCase();
-                if (rootsByStem.has(stemKey) && rootsByStem.get(stemKey) !== pad.spelling.root) report('T two roots share a numeral in one grid', `${label} and ${rootsByStem.get(stemKey)}`);
-                rootsByStem.set(stemKey, pad.spelling.root);
+                checkScaleNumeral(pad, label, { key, numeralInC: numeralsInC[i], rootsByStem });
                 const sound = pcSignature(pad.notes);
                 if (soundsSeen.has(sound)) report('Q Scale Mode pad sounds like another pad of its grid', `${label} = pad${soundsSeen.get(sound)}`);
                 else soundsSeen.set(sound, i + 1);
