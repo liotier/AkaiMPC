@@ -58,6 +58,7 @@
     "printAll": "Print all progressions",
     "bulkCatalogHint": "Custom progressions on-demand isn't your cup of tea ? Prefer to wade through hundreds of files ? There you go -",
     "bulkCatalogDownloadLink": "download every progression this generator can make, pre-built",
+    "bulkCatalogMidiDownloadLink": "download every progression this generator can make as MIDI files, pre-built",
     "bulkCatalogProgressionsDetail": "(key of C - Pad Perform transposes on import).",
     "bulkCatalogMidiDetail": "(all twelve keys)."
   },
@@ -157,7 +158,8 @@
   },
   "errors": {
     "generateFirst": "Generate some progressions first",
-    "midiExportFailed": "MIDI export failed. Please try again."
+    "midiExportFailed": "MIDI export failed. Please try again.",
+    "exportFailed": "Export failed. Please try again."
   },
   "messages": {
     "selectNoteAndQuality": "Please select both a note and a chord quality",

@@ -83,7 +83,7 @@ self.addEventListener("fetch", (event) => {
     const cached = await cache.match(request);
 
     const network = fetch(request).then(response => {
-      if (response && response.ok) {
+      if (response?.ok) {
         cache.put(request, response.clone()).catch(() => {});
       }
       return response;

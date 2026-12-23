@@ -56,7 +56,8 @@ body {
     color: var(--fg);
     font-size: 14px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition-property: border-color, box-shadow, transform;
+    transition-duration: 0.2s;
 }
 
 .language-select:hover {
@@ -207,7 +208,8 @@ h1 {
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    transition: all 0.2s ease;
+    transition-property: background-color, color, transform;
+    transition-duration: 0.2s;
 }
 
 .chord-tag button:hover {
@@ -422,7 +424,8 @@ select, input[type="text"], button {
     border-radius: var(--radius);
     font-size: 14px;
     background: white;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+    transition-duration: 0.2s;
 }
 
 select:focus, input:focus {
@@ -496,7 +499,8 @@ button:disabled {
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, color, transform;
+    transition-duration: 0.2s;
 }
 
 .context-tab:hover {
@@ -668,7 +672,8 @@ button:disabled {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, transform;
+    transition-duration: 0.2s;
     width: 32px;
     height: 32px;
     flex-shrink: 0;
@@ -717,7 +722,8 @@ body[data-context="staff"] .download-btn {
     border-radius: var(--radius);
     padding: 5px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, border-width, box-shadow, transform;
+    transition-duration: 0.2s;
     position: relative;
     overflow: hidden;
     min-height: 100px;
@@ -743,12 +749,7 @@ body[data-context="staff"] .download-btn {
     border-color: #f59e0b;
 }
 
-/* Progression perimeter outline - sits in the gap (4px from pad edges) */
-.chord-pad.progression-chord {
-    position: relative;
-}
-
-/* Draw outline segments in the gaps */
+/* Progression perimeter outline: segments drawn in the gap (4px from pad edges) */
 .chord-pad[data-prog-edge-top="true"]::before {
     content: '';
     position: absolute;
@@ -957,16 +958,6 @@ body[data-context="midi"] .chord-keyboard {
     display: block;
 }
 
-/* Only Guitar context shows guitar diagrams */
-body[data-context="guitar"] .chord-guitar {
-    display: block;
-}
-
-/* Only Staff context shows staff diagrams */
-body[data-context="staff"] .chord-staff {
-    display: block;
-}
-
 /* Hide guitar in MPC/Keyboard/MIDI/Staff, hide keyboard in Guitar/Staff, hide staff in MPC/Keyboard/MIDI/Guitar */
 body[data-context="mpc"] .chord-guitar,
 body[data-context="mpc"] .chord-staff,
@@ -1066,7 +1057,9 @@ body[data-context="guitar"] .chord-text-column {
     gap: 4px;
 }
 
+/* Only Guitar context shows guitar diagrams */
 body[data-context="guitar"] .chord-guitar {
+    display: block;
     width: 150px;
     height: 140px;
     margin: 0;
@@ -1130,7 +1123,9 @@ body[data-context="staff"] .chord-notes {
     justify-content: flex-end;
 }
 
+/* Only Staff context shows staff diagrams */
 body[data-context="staff"] .chord-staff {
+    display: block;
     width: 100%;
     height: auto;
     margin: 0;
@@ -1319,9 +1314,6 @@ body[data-context="staff"] .chord-staff {
     background: var(--error);
 }
 
-.chord-pad {
-    position: relative;
-}
 .hidden {
     display: none;
 }
@@ -1815,6 +1807,9 @@ footer a:hover {
     /* Show progressions container */
     .progressions {
         display: block !important;
+        margin: 0;
+        padding: 0;
+        gap: 0;
     }
 
     /* Each progression on its own page */
@@ -1903,12 +1898,6 @@ footer a:hover {
         padding: 0;
         margin: 0;
     }
-
-    .progressions {
-        margin: 0;
-        padding: 0;
-        gap: 0;
-    }
 }
 
 /* Page orientation for print - must be defined outside @media */
@@ -1961,4 +1950,20 @@ button.primary.sparkle::before {
     );
     animation: rainbowScan 0.6s ease-out;
     pointer-events: none;
+}
+
+/* Movement only for those who want it: colours still change, nothing moves */
+@media (prefers-reduced-motion: reduce) {
+    .chord-pad.playing,
+    button.primary.sparkle::before {
+        animation: none;
+    }
+
+    .chord-pad:hover,
+    .chord-pad:active,
+    button:active,
+    .context-tab:active {
+        transform: none;
+        transition: none;
+    }
 }

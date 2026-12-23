@@ -80,7 +80,8 @@
       padding: 40px;
       text-align: center;
       cursor: pointer;
-      transition: all 0.3s ease;
+      transition-property: background-color, border-color;
+      transition-duration: 0.3s;
       margin-bottom: 24px;
       background: var(--pad-bg);
     }
@@ -96,8 +97,18 @@
       transform: scale(1.02);
     }
     
+    /* Hidden from sight only: the keyboard reaches the drop zone through it */
     .drop-zone input[type="file"] {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    
+    .drop-zone:has(input:focus-visible) {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
     }
     
     /* Stats Bar */
@@ -143,7 +154,7 @@
       gap: 8px;
     }
     
-    .filter-group label {
+    .filter-group label, .filter-group .group-label {
       font-size: 12px;
       font-weight: 600;
       text-transform: uppercase;
@@ -161,7 +172,8 @@
       border-radius: var(--radius);
       font-size: 14px;
       background: white;
-      transition: all 0.2s ease;
+      transition-property: background-color, border-color, color, box-shadow, opacity;
+      transition-duration: 0.2s;
     }
     
     select optgroup {
@@ -272,7 +284,8 @@
       border-radius: var(--radius);
       padding: 14px;
       background: white;
-      transition: all 0.2s ease;
+      transition-property: box-shadow, transform;
+      transition-duration: 0.2s;
     }
     
     .progression-card:hover {
@@ -325,7 +338,8 @@
       border-radius: var(--radius);
       padding: 5px;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition-property: background-color, border-color, box-shadow, transform;
+      transition-duration: 0.2s;
       position: relative;
       overflow: hidden;
       min-height: 110px;
@@ -376,16 +390,6 @@
       0% { transform: scale(1); }
       50% { transform: scale(1.05); }
       100% { transform: scale(1); }
-    }
-    
-    .pad-number {
-      font-size: 9px;
-      color: var(--muted);
-      font-weight: 600;
-      text-transform: uppercase;
-      opacity: 0.7;
-      white-space: nowrap;
-      margin-left: 4px;
     }
     
     .chord-name {
@@ -465,7 +469,8 @@
       justify-content: space-between;
       align-items: center;
       font-weight: 600;
-      transition: all 0.2s ease;
+      transition-property: background-color;
+      transition-duration: 0.2s;
     }
     
     .group-header:hover {
@@ -483,11 +488,21 @@
     .group-content {
       margin-left: 16px;
       margin-bottom: 16px;
-      transition: all 0.3s ease;
     }
     
     .group-content.collapsed {
       display: none;
+    }
+    
+    /* Movement only for those who want it */
+    @media (prefers-reduced-motion: reduce) {
+      .chord-tag, .chord-pad.playing {
+        animation: none;
+      }
+      
+      .progression-card:hover, .chord-pad:not(.empty):hover {
+        transform: none;
+      }
     }
     
     /* Utility Classes */
@@ -537,14 +552,14 @@
   </div>
   
   <div class="drop-zone" id="dropZone">
-    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin: 0 auto 12px; opacity: 0.3;">
+    <svg aria-hidden="true" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin: 0 auto 12px; opacity: 0.3;">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
       <polyline points="17 8 12 3 7 8"></polyline>
       <line x1="12" y1="3" x2="12" y2="15"></line>
     </svg>
     <p><strong>Drop .progression files here</strong></p>
     <p style="color: var(--muted); font-size: 14px; margin-top: 8px;">or click to browse</p>
-    <input type="file" id="fileInput" accept=".progression,.json" multiple>
+    <input type="file" id="fileInput" aria-label="Progression files" accept=".progression,.json" multiple>
   </div>
   
   <div class="stats-bar hidden" id="statsBar">
@@ -576,38 +591,38 @@
   
   <div class="filters hidden" id="filters">
     <div class="filter-group">
-      <label>Root Note</label>
+      <label for="filterRoot">Root Note</label>
       <select id="filterRoot">
         <option value="">All roots</option>
       </select>
     </div>
     
     <div class="filter-group">
-      <label>Scale/Mode</label>
+      <label for="filterScale">Scale/Mode</label>
       <select id="filterScale">
         <option value="">All scales</option>
       </select>
     </div>
     
     <div class="filter-group">
-      <label>Can Play Progression</label>
+      <label for="filterCanPlay">Can Play Progression</label>
       <select id="filterCanPlay">
         <option value="">Any chord set</option>
       </select>
     </div>
     
     <div class="filter-group">
-      <label>Progression Name</label>
+      <label for="filterName">Progression Name</label>
       <input type="text" id="filterName" placeholder="Search by name...">
     </div>
     
-    <div class="chord-builder">
-      <label>Chord Filter (must contain all)</label>
+    <div class="chord-builder" role="group" aria-labelledby="chordFilterLabel">
+      <span class="group-label" id="chordFilterLabel">Chord Filter (must contain all)</span>
       <div class="flex gap-8">
-        <select id="chordFilterNote">
+        <select id="chordFilterNote" aria-label="Note">
           <option value="">Select note...</option>
         </select>
-        <select id="chordFilterQuality">
+        <select id="chordFilterQuality" aria-label="Quality">
           <option value="">Select quality...</option>
         </select>
         <button class="primary" id="addChordFilter">Add Chord</button>
@@ -615,8 +630,8 @@
       <div class="chord-tags" id="chordTags"></div>
     </div>
     
-    <div class="filter-group">
-      <label>Display Options</label>
+    <div class="filter-group" role="group" aria-labelledby="displayOptionsLabel">
+      <span class="group-label" id="displayOptionsLabel">Display Options</span>
       <div class="flex gap-16" style="margin-top: 8px;">
         <label style="display: flex; align-items: center; gap: 4px; font-size: 14px;">
           <input type="checkbox" id="groupByKey"> Group by key
@@ -660,12 +675,6 @@
 <script>
 // Constants
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const ENHARMONICS = {
-  'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb',
-  'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#',
-  'Cb': 'B', 'B#': 'C', 'E#': 'F', 'Fb': 'E'
-};
-
 const SCALES = {
   'Major': [0, 2, 4, 5, 7, 9, 11],
   'Natural Minor': [0, 2, 3, 5, 7, 8, 10],
@@ -717,17 +726,6 @@ let isPlaying = false;
 let playbackTimeout = null;
 
 // Utility functions
-function normalizeNote(note) {
-  if (!note) return null;
-  let normalized = note.trim().toUpperCase();
-  normalized = normalized.replace(/♭/g, 'b').replace(/♯/g, '#');
-  normalized = normalized.replace(/[0-9]/g, '');
-  if (normalized.includes('b') && ENHARMONICS[normalized]) {
-    normalized = ENHARMONICS[normalized];
-  }
-  return NOTES.includes(normalized) ? normalized : null;
-}
-
 function midiToNote(midi) {
   return NOTES[midi % 12];
 }
@@ -736,12 +734,6 @@ function midiToNoteName(midi) {
   const note = NOTES[midi % 12];
   const octave = Math.floor(midi / 12) - 2;
   return note + octave;
-}
-
-function noteToMidi(note, octave = 4) {
-  const index = NOTES.indexOf(normalizeNote(note));
-  if (index === -1) return null;
-  return index + (octave + 2) * 12;
 }
 
 // Escapes text pulled from a dropped .progression file before it goes into
@@ -829,6 +821,33 @@ function analyzeChord(midiNotes) {
   };
 }
 
+// A stack of major/minor thirds (each consecutive gap 3 or 4 semitones) is
+// the reading preferred whenever a chord's notes admit more than one
+// root-position match. F-A-C-D, for instance, is spellable as either "F6"
+// (root position, non-tertian added 6th) or "Dm7" (tertian, 1st inversion)
+// - the same four notes either way. Every added-6th chord has such a
+// tertian alternative rooted on its 6th (that's what makes it the relative
+// ii7/vi7 of the triad), so preferring tertian reads a root-position 6th
+// chord as its relative 7th instead (F6 -> "Dm7/F"). That trade-off is
+// deliberate: it's what makes inversions of 7th chords - the far more
+// common case - resolve to their actual root instead of their bass note.
+const isTertian = (sortedPcs) =>
+  sortedPcs.slice(1).every((pc, i) => {
+    const gap = pc - sortedPcs[i];
+    return gap === 3 || gap === 4;
+  });
+
+// Shapes guessed from bass-relative intervals when no root position matches:
+// the first whose intervals are all present, refined by its first seventh there
+const FALLBACK_SHAPES = [
+  { intervals: [3, 7], quality: 'Minor', sevenths: [[10, 'Minor 7'], [11, 'Minor Major 7']] },
+  { intervals: [4, 7], quality: 'Major', sevenths: [[10, 'Dominant 7'], [11, 'Major 7']] },
+  { intervals: [3, 6], quality: 'Diminished', sevenths: [[9, 'Diminished 7'], [10, 'Half-Diminished 7']] },
+  { intervals: [4, 8], quality: 'Augmented', sevenths: [] },
+  { intervals: [2, 7], quality: 'Sus2', sevenths: [] },
+  { intervals: [5, 7], quality: 'Sus4', sevenths: [] }
+];
+
 function identifyChordQuality(intervals, bassPC) {
   // Root-position shapes only. Matched below by rotating the chord's actual
   // notes to every candidate root in turn, rather than looked up bass-
@@ -852,22 +871,6 @@ function identifyChordQuality(intervals, bassPC) {
     '0,3,6,9': 'Diminished 7',
   };
 
-  // A stack of major/minor thirds (each consecutive gap 3 or 4 semitones) is
-  // the reading preferred whenever a chord's notes admit more than one
-  // root-position match. F-A-C-D, for instance, is spellable as either "F6"
-  // (root position, non-tertian added 6th) or "Dm7" (tertian, 1st inversion)
-  // - the same four notes either way. Every added-6th chord has such a
-  // tertian alternative rooted on its 6th (that's what makes it the relative
-  // ii7/vi7 of the triad), so preferring tertian reads a root-position 6th
-  // chord as its relative 7th instead (F6 -> "Dm7/F"). That trade-off is
-  // deliberate: it's what makes inversions of 7th chords - the far more
-  // common case - resolve to their actual root instead of their bass note.
-  const isTertian = (sortedPcs) =>
-    sortedPcs.slice(1).every((pc, i) => {
-      const gap = pc - sortedPcs[i];
-      return gap === 3 || gap === 4;
-    });
-
   const pcSet = intervals.map(i => (bassPC + i) % 12);
 
   let fallbackMatch = null;
@@ -888,31 +891,9 @@ function identifyChordQuality(intervals, bassPC) {
 
   // No candidate root produces a known shape: guess quality from bass-
   // relative intervals alone, root left as the bass note.
-  const hasInterval = (i) => intervals.includes(i);
-  let quality = 'Unknown';
-  let root = bassPC;
-
-  if (hasInterval(3) && hasInterval(7)) {
-    quality = 'Minor';
-    if (hasInterval(10)) quality = 'Minor 7';
-    else if (hasInterval(11)) quality = 'Minor Major 7';
-  } else if (hasInterval(4) && hasInterval(7)) {
-    quality = 'Major';
-    if (hasInterval(10)) quality = 'Dominant 7';
-    else if (hasInterval(11)) quality = 'Major 7';
-  } else if (hasInterval(3) && hasInterval(6)) {
-    quality = 'Diminished';
-    if (hasInterval(9)) quality = 'Diminished 7';
-    else if (hasInterval(10)) quality = 'Half-Diminished 7';
-  } else if (hasInterval(4) && hasInterval(8)) {
-    quality = 'Augmented';
-  } else if (hasInterval(2) && hasInterval(7)) {
-    quality = 'Sus2';
-  } else if (hasInterval(5) && hasInterval(7)) {
-    quality = 'Sus4';
-  }
-  
-  return { quality, root };
+  const shape = FALLBACK_SHAPES.find(({ intervals: needed }) => needed.every(i => intervals.includes(i)));
+  const seventh = shape?.sevenths.find(([interval]) => intervals.includes(interval));
+  return { quality: seventh?.[1] || shape?.quality || 'Unknown', root: bassPC };
 }
 
 // Roman numeral generation - using alternative notation (simpler)
@@ -1013,7 +994,6 @@ function getPlayableProgressions(chordSet) {
 function detectKeyAndScale(progression) {
   const notesUsed = new Set();
   const chordRoots = [];
-  const chordQualities = [];
   
   progression.chords.forEach(chord => {
     if (chord.notes && chord.notes.length > 0) {
@@ -1026,7 +1006,6 @@ function detectKeyAndScale(progression) {
         const rootIndex = NOTES.indexOf(analysis.root);
         if (rootIndex !== -1) {
           chordRoots.push(rootIndex);
-          chordQualities.push(analysis.quality);
         }
       }
     }
@@ -1114,7 +1093,8 @@ function playChord(midiNotes, duration = 1000) {
   });
 }
 
-function playProgression(chords, tempo = 120) {
+// Plays the chords in turn, lighting their pads
+function playProgression(chords, pads, tempo = 120) {
   if (isPlaying) {
     stopPlayback();
     return;
@@ -1134,11 +1114,8 @@ function playProgression(chords, tempo = 120) {
     if (chord.notes && chord.notes.length > 0) {
       playChord(chord.notes, beatDuration * 0.9);
       
-      const pads = document.querySelectorAll('.chord-pad');
       pads.forEach(pad => pad.classList.remove('playing'));
-      if (pads[currentChord]) {
-        pads[currentChord].classList.add('playing');
-      }
+      pads[currentChord]?.classList.add('playing');
     }
     
     currentChord++;
@@ -1169,7 +1146,7 @@ function handleDrop(e) {
   
   const files = e.dataTransfer.files;
   if (files.length > 0) {
-    processFiles(files);
+    processFiles(files).catch(reportLoadFailure);
   }
 }
 
@@ -1190,44 +1167,23 @@ function handleDragLeave(e) {
   }
 }
 
-function processFiles(files) {
-  const loading = document.getElementById('loading');
-  loading.classList.add('active');
-  
-  let processed = 0;
-  const newProgressions = [];
-  
-  Array.from(files).forEach(file => {
-    const reader = new FileReader();
-    
-    reader.onload = (e) => {
-      try {
-        const data = JSON.parse(e.target.result);
-        if (data.progression) {
-          const prog = processProgression(data.progression);
-          if (prog) {
-            newProgressions.push(prog);
-          }
-        }
-      } catch (err) {
-        console.warn(`Failed to parse ${file.name}:`, err);
-      }
-      
-      processed++;
-      if (processed === files.length) {
-        finishLoading(newProgressions);
-      }
-    };
-    
-    reader.onerror = () => {
-      processed++;
-      if (processed === files.length) {
-        finishLoading(newProgressions);
-      }
-    };
-    
-    reader.readAsText(file);
-  });
+const reportLoadFailure = (error) => console.error('Could not load the files:', error);
+
+async function processFiles(files) {
+  document.getElementById('loading').classList.add('active');
+  const read = await Promise.all(Array.from(files, readProgression));
+  finishLoading(read.filter(Boolean));
+}
+
+// The progression a file holds, or null when there is none
+async function readProgression(file) {
+  try {
+    const { progression } = JSON.parse(await file.text());
+    return progression ? processProgression(progression) : null;
+  } catch (err) {
+    console.warn(`Failed to parse ${file.name}:`, err);
+    return null;
+  }
 }
 
 // Process and store progression data
@@ -1278,19 +1234,12 @@ function finishLoading(newProgressions) {
 function updateFilters() {
   const roots = new Set();
   const scales = new Set();
-  const chordTypes = new Set();
   
   progressions.forEach(prog => {
     if (prog.key.root !== '?') {
       roots.add(prog.key.root);
       scales.add(prog.key.scale);
     }
-    
-    prog.chords.forEach(chord => {
-      if (chord.analysis && chord.analysis.root) {
-        chordTypes.add(chord.analysis.root);
-      }
-    });
   });
   
   const rootSelect = document.getElementById('filterRoot');
@@ -1362,17 +1311,13 @@ async function exportProgressions() {
     if (rootFilter) filterParts.push(`root-${rootFilter}`);
     
     const scaleFilter = document.getElementById('filterScale').value;
-    if (scaleFilter) filterParts.push(`scale-${scaleFilter.replace(/\s+/g, '_')}`);
+    if (scaleFilter) filterParts.push(`scale-${scaleFilter.replaceAll(/\s+/g, '_')}`);
     
     const canPlayFilter = document.getElementById('filterCanPlay').value;
-    if (canPlayFilter) {
-      // Extract just the progression type name
-      const match = canPlayFilter.match(/([IVvi\-]+)/);
-      if (match) filterParts.push(`pattern-${match[1]}`);
-    }
+    if (canPlayFilter) filterParts.push(`pattern-${canPlayFilter}`);
     
     const nameFilter = document.getElementById('filterName').value.trim();
-    if (nameFilter) filterParts.push(`search-${nameFilter.replace(/\s+/g, '_')}`);
+    if (nameFilter) filterParts.push(`search-${nameFilter.replaceAll(/\s+/g, '_')}`);
     
     if (chordFilters.length > 0) {
       const chordNames = chordFilters.map(f => f.root + (f.quality || '')).join('_');
@@ -1392,7 +1337,7 @@ async function exportProgressions() {
     // Add each progression to the ZIP
     filtered.forEach((prog, index) => {
       // Try to use original filename or create one from progression name
-      let filename = prog.name.replace(/[^a-z0-9_\-\s]/gi, '').replace(/\s+/g, '_');
+      let filename = prog.name.replaceAll(/[^a-z0-9_\-\s]/gi, '').replaceAll(/\s+/g, '_');
       if (!filename) filename = `progression_${index + 1}`;
       
       // Ensure unique filenames
@@ -1418,7 +1363,7 @@ async function exportProgressions() {
     a.download = zipFilename;
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
+    a.remove();
     URL.revokeObjectURL(url);
     
     // Show success message
@@ -1697,45 +1642,27 @@ function generateKeyboardSVG(midiNotes) {
   const whiteKeyHeight = 55;  // Reduced from 60
   const blackKeyHeight = 33;  // Reduced proportionally
   
-  // Pattern of black keys in an octave (true = black key exists)
-  const blackKeyPattern = [false, true, true, false, true, true, true];
-  const whiteKeyIndices = [0, 2, 4, 5, 7, 9, 11]; // C, D, E, F, G, A, B
-  
-  let svg = `<svg viewBox="0 0 ${whiteKeyWidth * 7 * octaveCount} ${whiteKeyHeight}" xmlns="http://www.w3.org/2000/svg">`;
-  
-  // Draw white keys first
-  for (let octave = 0; octave < octaveCount; octave++) {
-    for (let i = 0; i < 7; i++) {
-      const x = (octave * 7 + i) * whiteKeyWidth;
-      const midiNote = startNote + octave * 12 + whiteKeyIndices[i];
-      const isActive = activeNotes.has(midiNote);
-      
-      svg += `<rect x="${x}" y="0" width="${whiteKeyWidth - 1}" height="${whiteKeyHeight}" 
-              fill="${isActive ? '#f59e0b' : 'white'}" 
-              stroke="#333" stroke-width="1"/>`;
-    }
-  }
-  
-  // Draw black keys on top
-  for (let octave = 0; octave < octaveCount; octave++) {
-    let blackKeyPosition = 0;
-    for (let i = 0; i < 7; i++) {
-      if (blackKeyPattern[i]) {
-        const whiteKeyX = (octave * 7 + i) * whiteKeyWidth;
-        const x = whiteKeyX - blackKeyWidth / 2;
-        const blackKeyNote = [1, 3, 6, 8, 10][blackKeyPosition]; // C#, D#, F#, G#, A#
-        const midiNote = startNote + octave * 12 + blackKeyNote;
-        const isActive = activeNotes.has(midiNote);
-        
-        svg += `<rect x="${x}" y="0" width="${blackKeyWidth}" height="${blackKeyHeight}" 
-                fill="${isActive ? '#dc2626' : '#333'}" 
-                stroke="#000" stroke-width="1"/>`;
-        
-        blackKeyPosition++;
+  // White keys, then the black keys on top: each black key's semitone in the
+  // octave, and the white key it stands before
+  const whiteKeys = [0, 2, 4, 5, 7, 9, 11].map((semitone, i) => ({ semitone, i })); // C, D, E, F, G, A, B
+  const blackKeys = [[1, 1], [3, 2], [6, 4], [8, 5], [10, 6]].map(([semitone, i]) => ({ semitone, i })); // C#, D#, F#, G#, A#
+  const eachKey = (keys, draw) => {
+    let drawn = '';
+    for (let octave = 0; octave < octaveCount; octave++) {
+      for (const { semitone, i } of keys) {
+        drawn += draw((octave * 7 + i) * whiteKeyWidth, activeNotes.has(startNote + octave * 12 + semitone));
       }
     }
-  }
+    return drawn;
+  };
   
+  let svg = `<svg viewBox="0 0 ${whiteKeyWidth * 7 * octaveCount} ${whiteKeyHeight}" xmlns="http://www.w3.org/2000/svg">`;
+  svg += eachKey(whiteKeys, (x, isActive) => `<rect x="${x}" y="0" width="${whiteKeyWidth - 1}" height="${whiteKeyHeight}" 
+              fill="${isActive ? '#f59e0b' : 'white'}" 
+              stroke="#333" stroke-width="1"/>`);
+  svg += eachKey(blackKeys, (x, isActive) => `<rect x="${x - blackKeyWidth / 2}" y="0" width="${blackKeyWidth}" height="${blackKeyHeight}" 
+                fill="${isActive ? '#dc2626' : '#333'}" 
+                stroke="#000" stroke-width="1"/>`);
   svg += '</svg>';
   
   return `<div class="chord-keyboard">${svg}</div>`;
@@ -1758,110 +1685,80 @@ function createProgressionCard(progression) {
     </div>
   `;
   
-  // Right side - controls and playable info
-  const controls = document.createElement('div');
-  controls.className = 'play-controls';
-  
-  let controlsHTML = `
-    <button class="primary" onclick="playProgression(progressions[${progressions.indexOf(progression)}].chords)">
-      Play
-    </button>
-  `;
-  
-  if (progression.playableProgressions && progression.playableProgressions.length > 0) {
-    const byCategory = {};
-    progression.playableProgressions.forEach(p => {
-      if (!byCategory[p.category]) byCategory[p.category] = [];
-      byCategory[p.category].push(p.name);
-    });
-    
-    const categoryNames = Object.keys(byCategory).map(cat => 
-      `${cat} (${byCategory[cat].length})`
-    ).join(', ');
-    
-    controlsHTML += `<div class="playable-info">Can play: ${categoryNames}</div>`;
-  }
-  
-  controls.innerHTML = controlsHTML;
-  
-  header.appendChild(infoSection);
-  header.appendChild(controls);
-  card.appendChild(header);
-  
-  const grid = document.createElement('div');
-  grid.className = 'chord-grid';
-  
   const showIntervals = document.getElementById('showIntervals').checked;
   
   // MPC pads layout - 4x4 grid
-  for (let padIndex = 0; padIndex < 16; padIndex++) {
-    const chord = progression.chords[padIndex];
-    const pad = document.createElement('div');
+  const pads = Array.from({ length: 16 }, (_, padIndex) => createPad(progression, padIndex, showIntervals));
+  const grid = document.createElement('div');
+  grid.className = 'chord-grid';
+  grid.append(...pads);
+  
+  header.append(infoSection, createControls(progression, pads));
+  card.append(header, grid);
+  return card;
+}
+
+// The card's right side: the Play button, and what the chords can play
+function createControls(progression, pads) {
+  const controls = document.createElement('div');
+  controls.className = 'play-controls';
+  
+  const playButton = document.createElement('button');
+  playButton.className = 'primary';
+  playButton.textContent = 'Play';
+  playButton.addEventListener('click', () => playProgression(progression.chords, pads));
+  controls.append(playButton);
+  
+  if (progression.playableProgressions.length > 0) {
+    const counts = new Map();
+    progression.playableProgressions.forEach(({ category }) => counts.set(category, (counts.get(category) || 0) + 1));
     
-    if (chord) {
-      pad.className = 'chord-pad';
-      pad.onclick = () => {
-        if (chord.notes && chord.notes.length > 0) {
-          playChord(chord.notes);
-          pad.classList.add('playing');
-          setTimeout(() => pad.classList.remove('playing'), 300);
-        }
-      };
-      
-      let padHTML = '';
-      
-      if (chord.analysis) {
-        padHTML += `<div class="chord-pad-content">`;
-        padHTML += `<div class="chord-info">`;
-        padHTML += `<div class="chord-name">${chord.analysis.name}</div>`;
-        padHTML += `</div>`;
-        padHTML += `<div class="pad-number">PAD ${padIndex + 1}</div>`;
-        padHTML += `</div>`;
-        
-        padHTML += `<div class="chord-quality">${chord.analysis.quality}</div>`;
-        
-        if (showIntervals && chord.analysis.intervals.length > 0) {
-          const intervalNames = chord.analysis.intervals.map(i => INTERVAL_NAMES[i]).join('-');
-          padHTML += `<div class="chord-intervals">[${intervalNames}]</div>`;
-        }
-        
-        if (progression.romanNumerals && progression.romanNumerals[padIndex]) {
-          const roman = progression.romanNumerals[padIndex];
-          if (roman && roman !== '?') {
-            padHTML += `<div class="chord-roman">${roman}</div>`;
-          }
-        }
-      } else {
-        padHTML += `<div class="chord-pad-content">`;
-        padHTML += `<div class="chord-info"></div>`;
-        padHTML += `<div class="pad-number">PAD ${padIndex + 1}</div>`;
-        padHTML += `</div>`;
-      }
-      
-      // Add keyboard diagram
-      if (chord.notes && chord.notes.length > 0) {
-        padHTML += generateKeyboardSVG(chord.notes);
-        const noteNames = chord.notes.map(midiToNoteName).join(' ');
-        padHTML += `<div class="chord-notes">${noteNames}</div>`;
-      }
-      
-      pad.innerHTML = padHTML;
-    } else {
-      // Empty pad slot
-      pad.className = 'chord-pad empty';
-      pad.innerHTML = `
-        <div class="chord-pad-content">
-          <div class="chord-info"></div>
-          <div class="pad-number">PAD ${padIndex + 1}</div>
-        </div>
-      `;
-    }
-    
-    grid.appendChild(pad);
+    const playable = document.createElement('div');
+    playable.className = 'playable-info';
+    playable.textContent = 'Can play: ' + Array.from(counts, ([category, count]) => `${category} (${count})`).join(', ');
+    controls.append(playable);
   }
   
-  card.appendChild(grid);
-  return card;
+  return controls;
+}
+
+function createPad(progression, padIndex, showIntervals) {
+  const chord = progression.chords[padIndex];
+  const pad = document.createElement('div');
+  pad.className = chord ? 'chord-pad' : 'chord-pad empty';
+  pad.innerHTML = padHTML(chord, progression.romanNumerals[padIndex], padIndex, showIntervals);
+  
+  if (chord?.notes.length > 0) {
+    pad.addEventListener('click', () => {
+      playChord(chord.notes);
+      pad.classList.add('playing');
+      setTimeout(() => pad.classList.remove('playing'), 300);
+    });
+  }
+  return pad;
+}
+
+function padHTML(chord, roman, padIndex, showIntervals) {
+  const analysis = chord?.analysis;
+  let html = `<div class="chord-pad-content">
+    <div class="chord-info">${analysis ? `<div class="chord-name">${analysis.name}</div>` : ''}</div>
+    <div class="pad-number">PAD ${padIndex + 1}</div>
+  </div>`;
+  
+  if (analysis) {
+    html += `<div class="chord-quality">${analysis.quality}</div>`;
+    if (showIntervals && analysis.intervals.length > 0) {
+      html += `<div class="chord-intervals">[${analysis.intervals.map(i => INTERVAL_NAMES[i]).join('-')}]</div>`;
+    }
+    if (roman && roman !== '?') html += `<div class="chord-roman">${roman}</div>`;
+  }
+  
+  // Add keyboard diagram
+  if (chord?.notes.length > 0) {
+    html += generateKeyboardSVG(chord.notes);
+    html += `<div class="chord-notes">${chord.notes.map(midiToNoteName).join(' ')}</div>`;
+  }
+  return html;
 }
 
 // Chord filter management
@@ -1897,10 +1794,13 @@ function updateChordTags() {
     const tag = document.createElement('div');
     tag.className = 'chord-tag';
     const label = filter.quality ? `${filter.root} ${filter.quality}` : filter.root;
-    tag.innerHTML = `
-      ${label}
-      <button onclick="removeChordFilter(${i})">×</button>
-    `;
+    
+    const removeButton = document.createElement('button');
+    removeButton.textContent = '×';
+    removeButton.setAttribute('aria-label', `Remove ${label}`);
+    removeButton.addEventListener('click', () => removeChordFilter(i));
+    
+    tag.append(label, removeButton);
     container.appendChild(tag);
   });
 }
@@ -1928,10 +1828,12 @@ document.addEventListener('DOMContentLoaded', () => {
   dropZone.addEventListener('dragenter', handleDragEnter);
   dropZone.addEventListener('dragleave', handleDragLeave);
   
-  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('click', (e) => {
+    if (e.target !== fileInput) fileInput.click();
+  });
   fileInput.addEventListener('change', (e) => {
     if (e.target.files.length > 0) {
-      processFiles(e.target.files);
+      processFiles(e.target.files).catch(reportLoadFailure);
     }
   });
   

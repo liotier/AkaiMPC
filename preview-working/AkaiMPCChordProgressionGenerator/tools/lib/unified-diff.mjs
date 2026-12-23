@@ -34,12 +34,15 @@ function middleOps(a, b) {
     const m = b.length;
 
     if (n === 0 || m === 0 || n * m > MAX_TABLE_CELLS) {
-        const ops = [];
-        for (const line of a) ops.push({ type: '-', line });
-        for (const line of b) ops.push({ type: '+', line });
-        return ops;
+        return [...a.map(line => ({ type: '-', line })), ...b.map(line => ({ type: '+', line }))];
     }
 
+    return walkTable(a, b, commonSubsequenceTable(a, b));
+}
+
+function commonSubsequenceTable(a, b) {
+    const n = a.length;
+    const m = b.length;
     // lcs[i][j] is the length of the longest common subsequence of a[i..] and
     // b[j..]. It cannot exceed min(n, m), which the cell cap keeps below
     // sqrt(40 million) - comfortably inside 16 bits.
@@ -52,9 +55,15 @@ function middleOps(a, b) {
                 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + j + 1]);
         }
     }
+    return lcs;
+}
 
-    // Walk the table. On a tie, delete before inserting, so a replaced run
-    // reads as all its '-' lines and then all its '+' lines, as diff(1) does.
+// On a tie, delete before inserting, so a replaced run reads as all its '-'
+// lines and then all its '+' lines, as diff(1) does.
+function walkTable(a, b, lcs) {
+    const n = a.length;
+    const m = b.length;
+    const width = m + 1;
     const ops = [];
     let i = 0;
     let j = 0;
@@ -92,72 +101,52 @@ function diffOps(a, b) {
     return ops;
 }
 
+// Changes separated by no more than twice the context share one hunk, exactly
+// as diff(1) merges hunks whose context would touch: [first, last] op indices.
+function groupChanges(changed, context) {
+    const groups = [];
+    for (const k of changed) {
+        const group = groups.at(-1);
+        if (group && k - group[1] - 1 <= 2 * context) group[1] = k;
+        else groups.push([k, k]);
+    }
+    return groups;
+}
+
+// Name the block the first change falls in: the nearest heading at or above it,
+// which may be the changed line itself. A hunk's context is only three lines, so
+// without this a change deep inside a block would not say which block it belongs
+// to.
+function headingOf(ops, first, headingPattern) {
+    if (!headingPattern) return '';
+    const heading = ops.slice(0, first + 1).findLast(op => headingPattern.test(op.line));
+    return heading ? ' ' + heading.line : '';
+}
+
 function formatHunks(ops, context, headingPattern) {
-    const changed = [];
-    ops.forEach((op, k) => {
-        if (op.type !== ' ') changed.push(k);
-    });
-    if (changed.length === 0) return [];
+    const changed = [...ops.keys()].filter(k => ops[k].type !== ' ');
 
     // How many old and new lines precede each op, so a hunk can say where it starts.
-    const oldBefore = new Array(ops.length + 1);
-    const newBefore = new Array(ops.length + 1);
-    let oldCount = 0;
-    let newCount = 0;
-    for (let k = 0; k < ops.length; k++) {
-        oldBefore[k] = oldCount;
-        newBefore[k] = newCount;
-        if (ops[k].type !== '+') oldCount++;
-        if (ops[k].type !== '-') newCount++;
-    }
+    const oldBefore = [0];
+    const newBefore = [0];
+    ops.forEach(({ type }, k) => {
+        oldBefore.push(oldBefore[k] + (type === '+' ? 0 : 1));
+        newBefore.push(newBefore[k] + (type === '-' ? 0 : 1));
+    });
 
-    // Changes separated by no more than twice the context share one hunk,
-    // exactly as diff(1) merges hunks whose context would touch.
-    const groups = [];
-    let first = changed[0];
-    let last = changed[0];
-    for (const k of changed.slice(1)) {
-        if (k - last - 1 > 2 * context) {
-            groups.push([first, last]);
-            first = k;
-        }
-        last = k;
-    }
-    groups.push([first, last]);
-
-    const out = [];
-    for (const [groupFirst, groupLast] of groups) {
-        const from = Math.max(0, groupFirst - context);
-        const to = Math.min(ops.length - 1, groupLast + context);
-
-        let oldLines = 0;
-        let newLines = 0;
-        for (let k = from; k <= to; k++) {
-            if (ops[k].type !== '+') oldLines++;
-            if (ops[k].type !== '-') newLines++;
-        }
+    return groupChanges(changed, context).flatMap(([first, last]) => {
+        const from = Math.max(0, first - context);
+        const end = Math.min(ops.length, last + context + 1);
         // An empty side starts on the line before it, as diff(1) writes it
-        const oldStart = oldLines === 0 ? oldBefore[from] : oldBefore[from] + 1;
-        const newStart = newLines === 0 ? newBefore[from] : newBefore[from] + 1;
-
-        // Name the block the first change falls in: the nearest heading at or
-        // above it, which may be the changed line itself. A hunk's context is
-        // only three lines, so without this a change deep inside a block
-        // would not say which block it belongs to.
-        let heading = '';
-        if (headingPattern) {
-            for (let k = groupFirst; k >= 0; k--) {
-                if (headingPattern.test(ops[k].line)) {
-                    heading = ' ' + ops[k].line;
-                    break;
-                }
-            }
-        }
-
-        out.push(`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@${heading}`);
-        for (let k = from; k <= to; k++) out.push(ops[k].type + ops[k].line);
-    }
-    return out;
+        const range = before => {
+            const lines = before[end] - before[from];
+            return `${lines === 0 ? before[from] : before[from] + 1},${lines}`;
+        };
+        return [
+            `@@ -${range(oldBefore)} +${range(newBefore)} @@${headingOf(ops, first, headingPattern)}`,
+            ...ops.slice(from, end).map(op => op.type + op.line)
+        ];
+    });
 }
 
 /**

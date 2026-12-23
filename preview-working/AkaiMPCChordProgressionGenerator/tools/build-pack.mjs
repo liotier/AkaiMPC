@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { progressions, keys, findProgressionCategory } from '../modules/musicTheory.js';
+import { progressions, keys } from '../modules/musicTheory.js';
 import { generateVariant, VARIANT_STYLES, getChordProgressionSignature, deduplicateVariants } from '../modules/generation.js';
 import { buildMpcDisplayName, buildExportFileName } from '../modules/mpcNaming.js';
 import { generateMIDIFile } from '../modules/midiExport.js';
