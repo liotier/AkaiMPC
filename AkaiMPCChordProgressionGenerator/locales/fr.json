@@ -58,6 +58,7 @@
     "printAll": "Imprimer toutes les progressions",
     "bulkCatalogHint": "Les progressions personnalisées à la demande, ce n'est pas votre tasse de thé ? Vous préférez patauger dans des centaines de fichiers ? Voilà -",
     "bulkCatalogDownloadLink": "téléchargez toutes les progressions que ce générateur peut produire, prêtes à l'emploi",
+    "bulkCatalogMidiDownloadLink": "téléchargez en MIDI toutes les progressions que ce générateur peut produire, prêtes à l'emploi",
     "bulkCatalogProgressionsDetail": "(tonalité de Do - Pad Perform transpose à l'import).",
     "bulkCatalogMidiDetail": "(les douze tonalités)."
   },
@@ -157,7 +158,8 @@
   },
   "errors": {
     "generateFirst": "Générez d'abord des progressions",
-    "midiExportFailed": "L'export MIDI a échoué. Veuillez réessayer."
+    "midiExportFailed": "L'export MIDI a échoué. Veuillez réessayer.",
+    "exportFailed": "L'export a échoué. Veuillez réessayer."
   },
   "messages": {
     "selectNoteAndQuality": "Veuillez choisir une note et une qualité d'accord",

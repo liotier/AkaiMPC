@@ -5,7 +5,7 @@
 
 class I18n {
     constructor(defaultLang = 'en') {
-        this.currentLang = this.getSavedLanguage() || defaultLang;
+        this.currentLang = defaultLang;
         this.translations = {};
         this.fallbackLang = 'en';
         this.loadingPromises = {};
@@ -22,70 +22,46 @@ class I18n {
      * @returns {Promise} Resolves once the language is usable
      */
     async loadLanguageWithFallback(lang) {
-        const loads = [this.loadLanguage(lang)];
-        if (lang !== this.fallbackLang && !this.translations[this.fallbackLang]) {
-            loads.push(
-                this.loadLanguage(this.fallbackLang)
-                    .catch(error => console.warn('Could not preload fallback language:', error))
-            );
-        }
-        const [primary] = await Promise.allSettled(loads);
-        // Keep the language the caller asked for, not whichever load finished last
-        this.currentLang = lang;
+        const [primary] = await Promise.allSettled([
+            this.loadLanguage(lang),
+            this.loadLanguage(this.fallbackLang)
+        ]);
         if (primary.status === 'rejected') throw primary.reason;
+        this.currentLang = lang;
+        this.saveLanguage(lang);
     }
 
     /**
-     * Load a language file
+     * Load a language file, without choosing the language
      * @param {string} lang - Language code (e.g., 'en', 'fr')
      * @returns {Promise} - Resolves when language is loaded
      */
-    async loadLanguage(lang) {
-        // Return cached promise if already loading
-        if (this.loadingPromises[lang]) {
-            return this.loadingPromises[lang];
-        }
-
-        // Return immediately if already loaded
-        if (this.translations[lang]) {
-            this.currentLang = lang;
-            this.saveLanguage(lang);
-            return Promise.resolve();
-        }
-
-        // Load translation file
-        this.loadingPromises[lang] = fetch(`./locales/${lang}.json`)
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error(`Failed to load language: ${lang}`);
-                }
-                return response.json();
-            })
-            .then(data => {
-                this.translations[lang] = data;
-                this.currentLang = lang;
-                this.saveLanguage(lang);
-                delete this.loadingPromises[lang];
-            })
-            .catch(error => {
-                console.error(`Error loading language ${lang}:`, error);
-                delete this.loadingPromises[lang];
-                throw error;
-            });
-
+    loadLanguage(lang) {
+        this.loadingPromises[lang] ??= this.fetchLanguage(lang).catch(error => {
+            console.error(`Error loading language ${lang}:`, error);
+            delete this.loadingPromises[lang]; // the next call tries again
+            throw error;
+        });
         return this.loadingPromises[lang];
+    }
+
+    async fetchLanguage(lang) {
+        // The code may come from localStorage: fetch only what the app offers
+        const code = this.getAvailableLanguages().find(language => language.code === lang)?.code;
+        if (!code) throw new Error(`Unknown language: ${lang}`);
+        const response = await fetch(`./locales/${code}.json`);
+        if (!response.ok) throw new Error(`Failed to load language: ${lang}`);
+        this.translations[code] = await response.json();
     }
 
     /**
      * Set language (load if needed and update current language)
      * @param {string} lang - Language code
-     * @returns {Promise} - Resolves when language is loaded and set
+     * @returns {Promise} - Resolves when language is loaded and set. When it
+     *   cannot be loaded, the current language stays.
      */
-    async setLanguage(lang) {
-        await this.loadLanguageWithFallback(lang);
-        this.currentLang = lang;
-        this.saveLanguage(lang);
-        return Promise.resolve();
+    setLanguage(lang) {
+        return this.loadLanguageWithFallback(lang);
     }
 
     /**
@@ -221,6 +197,21 @@ class I18n {
     }
 
     /**
+     * Load the saved language, else the browser's if the app has it, else
+     * English - and English when that one cannot be loaded.
+     * @returns {Promise} Resolves once a language is usable
+     */
+    async start() {
+        const isOffered = code => this.getAvailableLanguages().some(language => language.code === code);
+        const wanted = [this.getSavedLanguage(), navigator.language?.split('-')[0]].find(isOffered) || this.fallbackLang;
+        try {
+            await this.loadLanguageWithFallback(wanted);
+        } catch (error) {
+            console.error('Failed to load initial language:', error);
+        }
+    }
+
+    /**
      * Check if a language is loaded
      * @param {string} lang - Language code
      * @returns {boolean} - True if loaded
@@ -232,17 +223,3 @@ class I18n {
 
 // Create singleton instance
 export const i18n = new I18n();
-
-// Auto-detect and load browser language on first import
-const browserLang = navigator.language?.split('-')[0] || 'en';
-const savedLang = i18n.getSavedLanguage();
-const initialLang = savedLang || (i18n.getAvailableLanguages().find(l => l.code === browserLang) ? browserLang : 'en');
-
-// Load initial language (don't await - will load in background)
-i18n.loadLanguageWithFallback(initialLang).catch(error => {
-    console.error('Failed to load initial language:', error);
-    // Fallback to English if initial load fails
-    if (initialLang !== 'en') {
-        i18n.loadLanguage('en');
-    }
-});
